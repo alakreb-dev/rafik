@@ -75,8 +75,12 @@ src_url=$(upload "$src")
 # read them back: the upload is done when the public file matches what was signed
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-curl -sS -f -L -H "Cache-Control: no-cache" -o "$tmp/apk" "$apk_url"
-curl -sS -f -L -H "Cache-Control: no-cache" -o "$tmp/src" "$src_url"
+# The download URL is stable across a republish, so GitHub's edge can still be
+# holding the previous file for a minute. The cache-buster makes the read-back ask
+# for the file that is there now instead of the one that was there before.
+stamp=$(date +%s)
+curl -sS -f -L -H "Cache-Control: no-cache" -o "$tmp/apk" "$apk_url?cb=$stamp"
+curl -sS -f -L -H "Cache-Control: no-cache" -o "$tmp/src" "$src_url?cb=$stamp"
 got_apk=$(sha256sum "$tmp/apk" | cut -d' ' -f1)
 got_src=$(sha256sum "$tmp/src" | cut -d' ' -f1)
 if [ "$got_apk" != "$apk_sha" ] || [ "$got_src" != "$src_sha" ]; then
