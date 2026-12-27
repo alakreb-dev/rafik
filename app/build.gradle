@@ -103,3 +103,52 @@ tasks.register('checkNoAssets') {
     }
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn tasks.named('checkNoAssets') }
+
+// ------------------------------------------------------------ permissions that earn their place
+//
+// A permission in the manifest is a promise to the person installing the app. Declaring one
+// nothing uses makes the install look hostile, and a dangerous one shows him a prompt for a
+// feature that does not exist. So every declared permission has to name the code that uses it,
+// and the build fails when one does not. Adding a permission means adding its marker here in the
+// same commit as the feature - which is the point: the two cannot drift apart.
+tasks.register('checkPermissionsUsed') {
+    def markers = [
+        'android.permission.RECORD_AUDIO'                 : 'SpeechRecognizer|AudioRecord',
+        'android.permission.MODIFY_AUDIO_SETTINGS'        : 'AudioManager',
+        'android.permission.POST_NOTIFICATIONS'           : 'NotificationManager|NotificationChannel',
+        'android.permission.SCHEDULE_EXACT_ALARM'         : 'setExact',
+        'android.permission.RECEIVE_BOOT_COMPLETED'       : 'BOOT_COMPLETED',
+        'android.permission.VIBRATE'                      : 'enableVibration|Vibrator',
+        'android.permission.FOREGROUND_SERVICE'           : 'startForeground',
+        'android.permission.FOREGROUND_SERVICE_MICROPHONE': 'startForeground',
+        'android.permission.TRANSMIT_IR'                  : 'ConsumerIrManager',
+        'android.permission.INTERNET'                     : 'HttpURLConnection|URLConnection|Socket',
+        'android.permission.ACCESS_NETWORK_STATE'         : 'ConnectivityManager',
+        'android.permission.CAMERA'                       : 'CameraManager|CameraDevice|ACTION_IMAGE_CAPTURE',
+        'android.permission.SEND_SMS'                     : 'SmsManager',
+        'android.permission.CALL_PHONE'                   : 'ACTION_CALL',
+        'android.permission.READ_CONTACTS'                : 'ContactsContract',
+        'android.permission.READ_MEDIA_AUDIO'             : 'MediaStore',
+        'android.permission.WRITE_SETTINGS'               : 'ACTION_MANAGE_WRITE_SETTINGS',
+        'android.permission.ACCESS_NOTIFICATION_POLICY'   : 'setInterruptionFilter',
+    ]
+    def manifest = file('src/main/AndroidManifest.xml')
+    def java = fileTree('src/main/java').files.findAll { it.name.endsWith('.java') }
+    inputs.files(manifest).withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(java).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        def declared = (manifest.getText('UTF-8') =~ /android:name="(android\.permission\.[A-Z_]+)"/)
+                .collect { it[1] }.unique()
+        def code = java.collect { it.getText('UTF-8') }.join('\n')
+        def problems = []
+        declared.each { perm ->
+            def marker = markers[perm]
+            if (marker == null) problems << "${perm} has no marker in app/build.gradle - say which code uses it"
+            else if (!(code =~ marker)) problems << "${perm} is declared but nothing matches ${marker}"
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException("Permissions must earn their place:\n - " + problems.join("\n - "))
+        }
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn tasks.named('checkPermissionsUsed') }
