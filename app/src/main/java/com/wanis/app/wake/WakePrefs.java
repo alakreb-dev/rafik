@@ -4,18 +4,15 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * The wake word's three settings, and nothing else.
+ * The wake word's settings, and nothing else.
  *
- * The AccessKey is not in this tree and never will be: it is typed once on the
- * phone (or pushed with `adb ... --es wakeKey ...`) and kept in private
- * preferences. An AccessKey compiled into an APK is extractable, and anyone who
- * extracts it spends his quota.
+ * There is no key and no account: the engine that needed one is out, and the
+ * detector is written in this tree instead. Nothing here is a secret.
  */
 public final class WakePrefs {
 
     private static final String FILE = "nour-wake";
     private static final String KEY_ENABLED = "enabled";
-    private static final String KEY_ACCESS = "access";
     private static final String KEY_SENSITIVITY = "sensitivity";
     private static final String KEY_PHRASE = "phrase";
 
@@ -40,19 +37,6 @@ public final class WakePrefs {
 
     public void setEnabled(boolean enabled) {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply();
-    }
-
-    public String accessKey() {
-        return prefs.getString(KEY_ACCESS, "");
-    }
-
-    /** Stored, never logged, never echoed back to a screen. */
-    public void setAccessKey(String key) {
-        prefs.edit().putString(KEY_ACCESS, key == null ? "" : key.trim()).apply();
-    }
-
-    public boolean hasAccessKey() {
-        return accessKey().length() > 0;
     }
 
     /** 0.5 is the engine's default; higher hears more and mistakes more. */

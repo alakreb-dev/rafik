@@ -58,11 +58,9 @@ android {
 }
 
 dependencies {
-    // The wake-word engine, pinned. Fetched from Maven Central on every resolve
-    // rather than vendored: the repo stays source, and Gradle checks the
-    // checksum. The AAR is cached in ~/.gradle/caches, so `gradle --offline`
-    // still builds once it has been resolved here once.
-    implementation 'ai.picovoice:porcupine-android:4.0.2'
+    // Nothing. Every class used here is platform API. The wake-word engine was
+    // going to be a Maven dependency until its licence turned out to be a
+    // seven-day trial; the detector is written in this tree instead.
 }
 
 // ---------------------------------------------------------------- the name gate

@@ -119,7 +119,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // The wake word is off until he turns it on: a microphone that is always
         // open is his decision, not a default.
         wakePrefs = new WakePrefs(this);
-        applyWakeKeyFromIntent();
         addWakeToggle(root);
         if (wakePrefs.enabled()) startWakeService();
 
@@ -618,7 +617,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     }
 
     private boolean detectorUsable() {
-        return wakePrefs != null && wakePrefs.enabled() && wakePrefs.hasAccessKey();
+        return wakePrefs != null && wakePrefs.enabled() && WakeService.detectorAvailable();
     }
 
     private void pauseDetector() {
@@ -669,9 +668,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             wakePrefs.setEnabled(on);
             paintWakeToggle(toggle, on);
             if (on) startWakeService(); else stopWakeService();
-            if (on && !wakePrefs.hasAccessKey()) {
-                showError("كلمة التنبيه محتاجة مفتاح Picovoice مرة واحدة. "
-                        + "هجيبه وأكتبه، وبعدها هتشتغل لوحدها.");
+            if (on && !WakeService.detectorAvailable()) {
+                showError("كلمة التنبيه لسه مش متثبتة في النسخة دي، فهي مقفولة "
+                        + "والمايك مش شغال. هتشتغل في تحديث، ومش محتاجة منك حاجة.");
             }
         });
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
@@ -684,20 +683,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private void paintWakeToggle(TextView toggle, boolean on) {
         toggle.setTextColor(on ? 0xFFFFC15E : 0x66FFFFFF);
         toggle.setAlpha(on ? 1f : 0.55f);
-    }
-
-    /**
-     * The key is typed once, or pushed from a computer with
-     * `adb shell am start ... --es wakeKey ...`. It is stored in private
-     * preferences and never printed, logged or shown again.
-     */
-    private void applyWakeKeyFromIntent() {
-        Intent intent = getIntent();
-        String key = intent == null ? null : intent.getStringExtra("wakeKey");
-        if (key == null || key.trim().isEmpty()) return;
-        wakePrefs.setAccessKey(key.trim());
-        intent.removeExtra("wakeKey");
-        showError("مفتاح كلمة التنبيه اتسجل على الموبايل. مش هيظهر تاني.");
     }
 
     private void startWakeService() {
