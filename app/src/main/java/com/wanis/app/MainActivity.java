@@ -22,6 +22,7 @@ import com.wanis.app.asr.OnDeviceEngine;
 import com.wanis.app.asr.SpeechEngine;
 import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
+import com.wanis.app.brain.KeylessQuota;
 import com.wanis.app.brain.ModelBrain;
 import com.wanis.app.brain.ModelConfig;
 import com.wanis.app.brain.RulesBrain;
@@ -101,12 +102,13 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /** His endpoint, and the rules underneath it. */
     private ModelConfig modelConfig;
     private ModelBrain model;
+    /** The free tier's allowance, counted on the phone so it can be read back. */
+    private KeylessQuota quota;
     /** Which utterance the screen is answering, so a late model answer cannot hijack a new one. */
     private int turnToken = 0;
     /** True for a conversation started by a voice that is not the enrolled one. */
     private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
-
     /** One more offer a week after a no, and then never again. */
     private static final long ASK_AGAIN_AFTER_MS = 7L * 24 * 60 * 60 * 1000;
     private final Runnable sleepRunnable = this::goToSleep;
@@ -124,11 +126,11 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
         memories = new MemoryStore(this);
         modelConfig = new ModelConfig(this);
+        quota = new KeylessQuota(modelConfig.quotaStore());
         applyModelConfigFromIntent();
         // Her real brain is his model, with the rules behind it: if his server is
         // down, slow or refuses, she still answers in the same voice.
-        model = new ModelBrain(modelConfig.url(), modelConfig.key(), modelConfig.model(),
-                memories, new RulesBrain(memories));
+        model = new ModelBrain(chain(), memories, new RulesBrain(memories), quota);
         brain = model;
         store = new ReminderStore(this);
         scheduler = new ReminderScheduler(this);
@@ -633,6 +635,37 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     }
 
     /**
+     * The chain, strongest first: his deployment when a key is configured, his own
+     * engine when there is one, a keyless endpoint when one is configured, and the
+     * rules underneath all of them. Only usable entries are added, so an unset
+     * provider costs nothing.
+     */
+    private java.util.List<ModelBrain.Provider> chain() {
+        java.util.List<ModelBrain.Provider> chain = new java.util.ArrayList<>();
+        if (modelConfig.configured()) {
+            chain.add(new ModelBrain.Provider("deployment", modelConfig.url(),
+                    modelConfig.key(), modelConfig.model(), 220));
+        }
+        if (modelConfig.engineUrl().startsWith("http")) {
+            chain.add(new ModelBrain.Provider("engine", modelConfig.engineUrl(), "",
+                    modelConfig.model(), 150));
+        }
+        if (modelConfig.freeUrl().startsWith("http")) {
+            chain.add(new ModelBrain.Provider("free", modelConfig.freeUrl(), "",
+                    modelConfig.freeModel(), 150));
+        }
+        StringBuilder names = new StringBuilder();
+        for (ModelBrain.Provider provider : chain) {
+            if (names.length() > 0) names.append(" > ");
+            names.append(provider.name);
+        }
+        android.util.Log.i("Nour", "brain chain: "
+                + (names.length() == 0 ? "rules only" : names.toString())
+                + " | keyless tier: " + (quota == null ? "?" : quota.describe()));
+        return chain;
+    }
+
+    /**
      * The endpoint and its key arrive at runtime and nowhere else: an APK on a
      * public release page cannot carry either. The extra is removed as soon as it
      * is stored, so nothing can read it back out of the intent later.
@@ -640,6 +673,16 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private boolean applyModelConfigFromIntent() {
         Intent intent = getIntent();
         if (intent == null) return false;
+        // `--es quota true` reads the free tier's count back on screen: the answer
+        // to "why is she answering simply" should be a number, not a shrug.
+        if (intent.getBooleanExtra("quota", false)) {
+            intent.removeExtra("quota");
+            if (quota != null) ui.post(() -> showError(quota.describe()));
+        }
+        if (intent.getBooleanExtra("freeOff", false)) {
+            intent.removeExtra("freeOff");
+            modelConfig.setFreeOff(true);
+        }
         String url = intent.getStringExtra("modelUrl");
         String key = intent.getStringExtra("modelKey");
         boolean stored = false;
@@ -651,6 +694,23 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (key != null && !key.trim().isEmpty()) {
             modelConfig.setKey(key.trim());
             intent.removeExtra("modelKey");
+            stored = true;
+        }
+        String engine = intent.getStringExtra("engineUrl");
+        if (engine != null && !engine.trim().isEmpty()) {
+            modelConfig.setEngineUrl(engine.trim());
+            intent.removeExtra("engineUrl");
+            stored = true;
+        }
+        String free = intent.getStringExtra("freeUrl");
+        if (free != null && !free.trim().isEmpty()) {
+            modelConfig.setFreeUrl(free.trim());
+            intent.removeExtra("freeUrl");
+            String freeModel = intent.getStringExtra("freeModel");
+            if (freeModel != null && !freeModel.trim().isEmpty()) {
+                modelConfig.setFreeModel(freeModel.trim());
+                intent.removeExtra("freeModel");
+            }
             stored = true;
         }
         return stored;

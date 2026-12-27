@@ -20,11 +20,23 @@ public final class ModelConfig {
     private static final String KEY_URL = "url";
     private static final String KEY_KEY = "key";
     private static final String KEY_MODEL = "model";
+    private static final String KEY_ENGINE = "engineUrl";
+    private static final String KEY_FREE = "freeUrl";
+    private static final String KEY_FREE_MODEL = "freeModel";
+    private static final String KEY_FREE_OFF = "freeOff";
     /**
      * His deployment. It is a default, not a secret: the key is what has to
      * arrive at runtime. A different endpoint can still be pushed the same way.
      */
     public static final String DEFAULT_URL = "https://alakreb-ai-api.vercel.app/v1/chat/completions";
+
+    /**
+     * The keyless tier from his own chain: OpenAI shape, no key, a hundred replies
+     * a day per network. It is the default because it is what makes her think
+     * before the master key exists; the count is kept by {@link KeylessQuota}.
+     */
+    public static final String DEFAULT_FREE_URL = "https://text.pollinations.ai/openai";
+    public static final String DEFAULT_FREE_MODEL = "openai";
 
     private final SharedPreferences prefs;
 
@@ -78,6 +90,60 @@ public final class ModelConfig {
     public void setModel(String model) {
         prefs.edit().putString(KEY_MODEL, model == null || model.trim().isEmpty()
                 ? ModelDefaults.MODEL : model.trim()).apply();
+    }
+
+    /** His own engine, if he ever gives us one. Empty by default. */
+    public String engineUrl() {
+        return prefs.getString(KEY_ENGINE, "");
+    }
+
+    public void setEngineUrl(String url) {
+        prefs.edit().putString(KEY_ENGINE, url == null ? "" : url.trim()).apply();
+    }
+
+    /**
+     * A keyless endpoint, if we have one we are allowed to use. Empty by default:
+     * sending his conversations to a host nobody chose for him is not a default.
+     */
+    public String freeUrl() {
+        if (prefs.getBoolean(KEY_FREE_OFF, false)) return "";
+        return prefs.getString(KEY_FREE, DEFAULT_FREE_URL);
+    }
+
+    /** For switching the keyless tier off without deleting its address. */
+    public boolean freeOff() {
+        return prefs.getBoolean(KEY_FREE_OFF, false);
+    }
+
+    public void setFreeOff(boolean off) {
+        prefs.edit().putBoolean(KEY_FREE_OFF, off).apply();
+    }
+
+    public void setFreeUrl(String url) {
+        prefs.edit().putString(KEY_FREE, url == null ? "" : url.trim()).apply();
+    }
+
+    public String freeModel() {
+        return prefs.getString(KEY_FREE_MODEL, DEFAULT_FREE_MODEL);
+    }
+
+    /** Where the free tier's daily count lives: the same private preferences. */
+    public KeylessQuota.Store quotaStore() {
+        return new KeylessQuota.Store() {
+            @Override
+            public String get(String key, String fallback) {
+                return prefs.getString(key, fallback);
+            }
+
+            @Override
+            public void put(String key, String value) {
+                prefs.edit().putString(key, value).apply();
+            }
+        };
+    }
+
+    public void setFreeModel(String model) {
+        prefs.edit().putString(KEY_FREE_MODEL, model == null ? "" : model.trim()).apply();
     }
 
     public boolean hasKey() {

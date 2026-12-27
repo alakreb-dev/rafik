@@ -52,9 +52,28 @@ public final class ModelBrain implements BrainEngine {
 
     private static final String HOLDING = "استنيني شوية.";
 
-    private final String endpoint;
-    private final String key;
-    private final String model;
+    /** One place her answers can come from. Order is priority. */
+    public static final class Provider {
+        public final String name;      // for the log only, never spoken
+        public final String url;
+        public final String key;       // empty for a keyless endpoint
+        public final String model;
+        public final int maxTokens;
+
+        public Provider(String name, String url, String key, String model, int maxTokens) {
+            this.name = name == null ? "?" : name;
+            this.url = url == null ? "" : url.trim();
+            this.key = key == null ? "" : key.trim();
+            this.model = model == null || model.trim().isEmpty() ? ModelDefaults.MODEL : model.trim();
+            this.maxTokens = maxTokens <= 0 ? 150 : maxTokens;
+        }
+
+        public boolean usable() {
+            return url.startsWith("http");
+        }
+    }
+
+    private final java.util.List<Provider> providers = new java.util.ArrayList<>();
     private final MemoryApi memory;
     private final RulesBrain fallback;
     private final ExecutorService io =
@@ -65,19 +84,50 @@ public final class ModelBrain implements BrainEngine {
             });
     private final LinkedList<String[]> history = new LinkedList<>();
     private volatile Future<Reply> inFlight;
+    /** The free tier's allowance; null when no keyless provider is configured. */
+    private final KeylessQuota quota;
     private volatile String lastFailure = "";
 
     public ModelBrain(String endpoint, String key, String model,
                       MemoryApi memory, RulesBrain fallback) {
-        this.endpoint = endpoint == null ? "" : endpoint.trim();
-        this.key = key == null ? "" : key.trim();
-        this.model = model == null || model.trim().isEmpty() ? ModelDefaults.MODEL : model.trim();
+        this(java.util.Collections.singletonList(
+                new Provider("deployment", endpoint, key, model, 220)), memory, fallback);
+    }
+
+    /**
+     * The chain, in order: his deployment with a key, his own engine, a keyless
+     * endpoint, and the rules underneath all of it. Only usable entries run, and
+     * the first one that answers wins.
+     */
+    public ModelBrain(java.util.List<Provider> chain, MemoryApi memory, RulesBrain fallback) {
+        this(chain, memory, fallback, null);
+    }
+
+    public ModelBrain(java.util.List<Provider> chain, MemoryApi memory, RulesBrain fallback,
+                      KeylessQuota quota) {
+        this.quota = quota;
+        if (chain != null) {
+            for (Provider provider : chain) {
+                if (provider != null && provider.usable()) providers.add(provider);
+            }
+        }
         this.memory = memory;
         this.fallback = fallback == null ? new RulesBrain(memory) : fallback;
     }
 
     public boolean configured() {
-        return endpoint.startsWith("http") && !key.isEmpty();
+        return !providers.isEmpty();
+    }
+
+    /** For the log: which providers exist, in order. Never spoken to him. */
+    public String describeChain() {
+        if (providers.isEmpty()) return "rules only";
+        StringBuilder out = new StringBuilder();
+        for (Provider provider : providers) {
+            if (out.length() > 0) out.append(" > ");
+            out.append(provider.name);
+        }
+        return out.toString();
     }
 
     public String lastFailure() {
@@ -95,9 +145,14 @@ public final class ModelBrain implements BrainEngine {
     /** One turn. Blocks at most {@link #FIRST_WAIT_MS}; see the class comment. */
     @Override
     public Reply reply(String heard) {
-        if (!configured()) return fallback.reply(heard);
         final String said = heard == null ? "" : heard.trim();
         if (said.isEmpty()) return fallback.reply(heard);
+        // The router first: an action, a memory, the clock or the slogan is not a
+        // model's job, and asking one would only make her slower and vaguer.
+        if (!Router.needsModel(RulesBrain.normalize(said))) {
+            return fallback.reply(heard);
+        }
+        if (!configured()) return fallback.reply(heard);
 
         inFlight = io.submit(() -> ask(said));
         try {
@@ -149,23 +204,47 @@ public final class ModelBrain implements BrainEngine {
     // ------------------------------------------------------------------ request
 
     private Reply ask(String heard) {
+        long deadline = System.currentTimeMillis() + TOTAL_CAP_MS;
+        for (Provider provider : providers) {
+            long left = deadline - System.currentTimeMillis();
+            if (left < 500) break;                 // out of budget: stop, do not retry
+            if (isKeyless(provider) && quota != null && quota.spent()) {
+                // The allowance is gone for today: do not spend an attempt finding
+                // that out again, and do not tell him about it.
+                lastFailure = provider.name + ": quota";
+                continue;
+            }
+            Reply reply = attempt(provider, heard, (int) Math.min(left, TOTAL_CAP_MS));
+            if (reply != null) {
+                if (isKeyless(provider) && quota != null) quota.recordUse();
+                return reply;
+            }
+            lastFailure = provider.name + ": " + lastFailure;
+        }
+        return null;
+    }
+
+    /** One attempt at one provider. Never retried: a loop on a free tier is a ban. */
+    private Reply attempt(Provider provider, String heard, int budgetMs) {
         HttpURLConnection connection = null;
         try {
             Map<String, Object> body = new LinkedHashMap<>();
-            body.put("model", model);
+            body.put("model", provider.model);
             body.put("messages", messages(heard));
             body.put("temperature", 0.7);
-            body.put("max_tokens", 220);
+            body.put("max_tokens", provider.maxTokens);
             body.put("stream", false);
 
             byte[] payload = Nxb.write(body).getBytes(StandardCharsets.UTF_8);
-            connection = (HttpURLConnection) new URL(endpoint).openConnection();
+            connection = (HttpURLConnection) new URL(provider.url).openConnection();
             connection.setRequestMethod("POST");
             connection.setConnectTimeout(5000);
-            connection.setReadTimeout((int) TOTAL_CAP_MS);
+            connection.setReadTimeout(Math.max(1000, budgetMs));
             connection.setDoOutput(true);
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            connection.setRequestProperty("Authorization", "Bearer " + key);
+            if (!provider.key.isEmpty()) {
+                connection.setRequestProperty("Authorization", "Bearer " + provider.key);
+            }
             connection.setRequestProperty("Accept", "application/json");
 
             OutputStream out = connection.getOutputStream();
@@ -178,7 +257,14 @@ public final class ModelBrain implements BrainEngine {
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
                 lastFailure = "http " + status;
-                drain(connection.getErrorStream());
+                String error = drain(connection.getErrorStream());
+                if (isKeyless(provider) && (status == 402
+                        || error.contains("FREE_LIMIT") || error.contains("quota"))) {
+                    // A first-class state, not a failure: the tier is spent for
+                    // today, and she will not try again until it resets.
+                    if (quota != null) quota.recordExhausted();
+                    lastFailure = "quota";
+                }
                 return null;                       // the caller falls back to the rules
             }
             String text = read(connection.getInputStream());
@@ -283,13 +369,19 @@ public final class ModelBrain implements BrainEngine {
         return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
-    private static void drain(InputStream in) {
-        if (in == null) return;
+    private static String drain(InputStream in) {
+        if (in == null) return "";
         try {
-            read(in);
+            return read(in);
         } catch (Exception ignored) {
             // the body of an error is not worth a second failure
+            return "";
         }
+    }
+
+    /** A provider with no key is the free tier, and the only one with a daily cap. */
+    private static boolean isKeyless(Provider provider) {
+        return provider.key.isEmpty();
     }
 
     private static String shortReason(Throwable t) {
@@ -301,14 +393,16 @@ public final class ModelBrain implements BrainEngine {
     /** One Arabic sentence per failure, for the settings screen and the log. */
     public String failureSentence() {
         String reason = lastFailure == null ? "" : lastFailure.toLowerCase(java.util.Locale.ROOT);
-        if (reason.startsWith("http 401") || reason.startsWith("http 403")) {
+        // The provider's name is prefixed onto the reason in a chain, so the code
+        // is looked for anywhere in the string rather than at its start.
+        if (reason.contains("401") || reason.contains("403")) {
             // Which key, not just "the server": a user key fails on his
             // deployment and only the master key works.
             return "المفتاح اللي عندي مرفوض. محتاجة المفتاح الرئيسي مش مفتاح المستخدم.";
         }
-        if (reason.startsWith("http 429")) return "السيرفر مشغول دلوقتي.";
-        if (reason.startsWith("http 4")) return "السيرفر رفض الطلب.";
-        if (reason.startsWith("http 5")) return "السيرفر وقع.";
+        if (reason.contains("429")) return "السيرفر مشغول دلوقتي.";
+        if (reason.contains("http 4")) return "السيرفر رفض الطلب.";
+        if (reason.contains("http 5")) return "السيرفر وقع.";
         if (reason.contains("timeout")) return "السيرفر اتأخر.";
         if (reason.contains("unknownhost") || reason.contains("connect")) return "مفيش نت.";
         if (reason.isEmpty()) return "";
