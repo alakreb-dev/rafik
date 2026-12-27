@@ -1,0 +1,10 @@
+# Gradle and the Android build
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+
+# Anything signed or assembled
+*.apk
+*.aab

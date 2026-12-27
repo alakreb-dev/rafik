@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.nexus.companion'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.nexus.rafik"
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName "0.1.0"
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug {
+            // Signed with the machine's debug key. Fine for his own phone; it is
+            // not an identity and must never be handed to anyone else.
+            applicationIdSuffix ""
+        }
+        release {
+            minifyEnabled false
+            // The release key belongs to the agent that owns the signing
+            // pipeline; this build type is here so the switch is one line.
+        }
+    }
+
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets']
+        }
+    }
+}
+
+dependencies {
+    // Nothing. Every class used here is platform API, and the build machine's
+    // offline cache has no AndroidX copy.
+}

@@ -1,0 +1,10 @@
+{
+  "name": "الرفيق",
+  "short_name": "الرفيق",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#05080d",
+  "theme_color": "#070b12",
+  "dir": "rtl",
+  "lang": "ar-EG"
+}

@@ -1,0 +1,6 @@
+// Root build file. The only plugin is the Android application plugin already in
+// the warm Gradle cache (8.5.2) - no Kotlin, because the build machine has no
+// Kotlin plugin and no network.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}
