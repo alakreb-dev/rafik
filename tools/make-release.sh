@@ -25,7 +25,7 @@ bt="$ANDROID_HOME/build-tools/34.0.0"
 unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
 "$bt/zipalign" -f -p 4 "$unsigned" "$out/aligned.apk"
 # --ks-pass file: once, never --key-pass with the same file (that exhausts it).
-"$bt/apksigner" sign --ks "$NEXUS_KS" --ks-key-alias rafik \
+"$bt/apksigner" sign --ks "$NEXUS_KS" --ks-key-alias "${NEXUS_KS_ALIAS:-wanis}" \
     --ks-pass "file:$NEXUS_KS_PASS_FILE" --out "$out/Wanis-$version.apk" "$out/aligned.apk"
 rm -f "$out/aligned.apk"
 
