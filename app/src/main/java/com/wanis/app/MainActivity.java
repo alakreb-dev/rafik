@@ -33,6 +33,7 @@ import com.wanis.app.memory.MemoryStore;
 import com.wanis.app.permissions.Permissions;
 import com.wanis.app.schedule.ReminderScheduler;
 import com.wanis.app.schedule.ReminderStore;
+import com.wanis.app.voice.LiveSession;
 import com.wanis.app.voice.Speech;
 import com.wanis.app.voicecheck.VoiceCheck;
 import com.wanis.app.wake.WakeEnrollment;
@@ -102,6 +103,14 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /** His endpoint, and the rules underneath it. */
     private ModelConfig modelConfig;
     private ModelBrain model;
+    /**
+     * The continuous conversation: one microphone, one socket, no per-turn
+     * session. When it is open the recogniser is not used at all.
+     */
+    private LiveSession live;
+    private boolean liveReady;
+    /** Set once the live model refuses, so the app does not retry every turn. */
+    private boolean liveUnavailable;
     /** The free tier's allowance, counted on the phone so it can be read back. */
     private KeylessQuota quota;
     /** Which utterance the screen is answering, so a late model answer cannot hijack a new one. */
@@ -827,6 +836,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             engine.stop();
             engine = null;
         }
+        stopLive();
         face.setFaceState(FaceView.State.ASLEEP);
         if (strangerSession) {
             // The conversation is over; what she remembers about him comes back.
@@ -836,6 +846,90 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         resumeDetector();
     }
 
+    /**
+     * Opens the live conversation. Returns true when it is being used, in which
+     * case the recogniser and the voice pipeline are not started at all: the
+     * microphone is opened once and the server does the listening.
+     */
+    private boolean startLive() {
+        if (liveReady) return true;
+        if (liveUnavailable || modelConfig == null || modelConfig.key().isEmpty()) {
+            return false;
+        }
+        live = new LiveSession(this, modelConfig.key(),
+                com.wanis.app.brain.Persona.SYSTEM_PROMPT, new LiveSession.Listener() {
+            @Override
+            public void onReady() {
+                liveReady = true;
+                ui.post(() -> face.setFaceState(FaceView.State.LISTENING));
+                android.util.Log.i("Nour", "live: session open, microphone held open");
+            }
+
+            @Override
+            public void onHeard(String text) {
+                android.util.Log.i("Nour", "live heard: " + text);
+                ui.post(MainActivity.this::resetSleepTimer);
+            }
+
+            @Override
+            public void onSaying(String text) {
+                android.util.Log.i("Nour", "live says: " + text);
+                ui.post(() -> face.setFaceState(FaceView.State.SPEAKING));
+            }
+
+            @Override
+            public void onLevel(float level) {
+                ui.post(() -> face.setMouth(level));
+            }
+
+            @Override
+            public void onInterrupted() {
+                ui.post(() -> {
+                    face.setMouth(0);
+                    face.setFaceState(FaceView.State.LISTENING);
+                });
+            }
+
+            @Override
+            public void onClosed(String why) {
+                android.util.Log.w("Nour", "live closed: " + why);
+                liveReady = false;
+                live = null;
+                liveUnavailable = true;
+                ui.post(() -> {
+                    face.setMouth(0);
+                    if (!asleep) {
+                        face.setFaceState(FaceView.State.LISTENING);
+                        beginHearing();      // the honest fallback, not silence
+                    }
+                });
+            }
+        });
+        if (!live.open()) {
+            live = null;
+            liveUnavailable = true;
+            return false;
+        }
+        // If the setup never completes, fall back rather than sit silent.
+        ui.postDelayed(() -> {
+            if (live != null && !liveReady) {
+                live.close();
+                live = null;
+                liveUnavailable = true;
+                if (!asleep) beginHearing();
+            }
+        }, 5000);
+        return true;
+    }
+
+    private void stopLive() {
+        liveReady = false;
+        if (live != null) {
+            live.close();
+            live = null;
+        }
+    }
+
     /** Name heard, or a tap: wake, say one word, then listen. */
     private void wakeUp() {
         ui.removeCallbacks(sleepRunnable);
@@ -843,6 +937,13 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         asleep = false;
         pauseDetector();          // nothing else may hold the microphone from here
         face.setFaceState(FaceView.State.WAKING);
+        if (startLive()) {
+            // One session, opened once: the server listens, answers and stops
+            // herself when he talks over her.
+            face.setFaceState(FaceView.State.LISTENING);
+            resetSleepTimer();
+            return;
+        }
         if (!wasAsleep) {
             beginHearing();
             resetSleepTimer();
@@ -1095,6 +1196,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // Leaving the screen stops the voice; the turn unlocks so coming back
         // does not leave it permanently deaf.
         if (speaking) stopSpeaking();
+        stopLive();
         // Leaving the screen puts her to sleep, which hands the microphone back
         // to the wake detector in one move rather than leaving a recogniser
         // running in the background.
@@ -1104,6 +1206,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     @Override
     protected void onDestroy() {
+        stopLive();
         stopBargeIn();
         if (engine != null) engine.stop();
         if (speech != null) speech.shutdown();
