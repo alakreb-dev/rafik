@@ -27,7 +27,7 @@ version=$(sed -n 's/^ *versionName "\(.*\)"$/\1/p' app/build.gradle | head -1)
 : "${NEXUS_KS_PASS_FILE:?set NEXUS_KS_PASS_FILE}"
 : "${GITHUB_TOKEN:?set GITHUB_TOKEN - a build that is not pushed does not count}"
 
-gradle --offline --no-daemon -q assembleRelease
+gradle --offline --no-daemon -q assembleRelease ${GRADLE_ARGS:-}
 
 bt="$ANDROID_HOME/build-tools/34.0.0"
 unsigned=app/build/outputs/apk/release/app-release-unsigned.apk

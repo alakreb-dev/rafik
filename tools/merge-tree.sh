@@ -42,3 +42,8 @@ echo "merged. now check, in this order:"
 echo "  grep -rn 'quadraticTo' app/src/main/java   # must be empty; Android has quadTo"
 echo "  grep -n 'versionCode\|versionName' app/build.gradle   # bump by hand"
 echo "  git diff --stat"
+
+# The wake-word screen main approved (no microphone button, one question at first
+# launch, the chip as the way in and out) is not the robot agent's, and its trees
+# keep arriving without it. Applied here so a merge cannot lose it.
+sh "$here/tools/apply-wake-ui.sh"

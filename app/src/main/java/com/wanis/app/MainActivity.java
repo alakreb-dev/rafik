@@ -22,6 +22,8 @@ import com.wanis.app.asr.OnDeviceEngine;
 import com.wanis.app.asr.SpeechEngine;
 import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
+import com.wanis.app.brain.ModelBrain;
+import com.wanis.app.brain.ModelConfig;
 import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
 import com.wanis.app.memory.MemoryStore;
@@ -94,11 +96,17 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private VoiceCheck voice;
     /** His five recordings of her name, and the switch that turns listening on. */
     private WakeEnrollment enrollment;
-    /** The one wake control left: how eagerly she listens. */
+    /** The one wake control left: how eagerly she listens, and the way in and out. */
     private TextView wakeChip;
+    /** His endpoint, and the rules underneath it. */
+    private ModelConfig modelConfig;
+    private ModelBrain model;
+    /** Which utterance the screen is answering, so a late model answer cannot hijack a new one. */
+    private int turnToken = 0;
     /** True for a conversation started by a voice that is not the enrolled one. */
     private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
+
     /** One more offer a week after a no, and then never again. */
     private static final long ASK_AGAIN_AFTER_MS = 7L * 24 * 60 * 60 * 1000;
     private final Runnable sleepRunnable = this::goToSleep;
@@ -115,7 +123,13 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         super.onCreate(savedInstanceState);
 
         memories = new MemoryStore(this);
-        brain = new RulesBrain(memories);
+        modelConfig = new ModelConfig(this);
+        applyModelConfigFromIntent();
+        // Her real brain is his model, with the rules behind it: if his server is
+        // down, slow or refuses, she still answers in the same voice.
+        model = new ModelBrain(modelConfig.url(), modelConfig.key(), modelConfig.model(),
+                memories, new RulesBrain(memories));
+        brain = model;
         store = new ReminderStore(this);
         scheduler = new ReminderScheduler(this);
         scheduler.ensureChannel();
@@ -312,6 +326,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (isRepeatOfLast(heard)) return;
 
         busy = true;
+        final int turn = ++turnToken;
         lastHeardKey = key(heard);
         lastHeardAt = System.currentTimeMillis();
 
@@ -326,16 +341,57 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 if (acted.permission != null) offerPermission(acted.permission);
                 return;
             }
-            BrainEngine.Reply reply;
-            try {
-                reply = brain.reply(heard);
-            } catch (RuntimeException e) {
-                // A brain that throws must still leave one clean sentence.
-                android.util.Log.w("Nour", "brain failed: " + e);
-                reply = new BrainEngine.Reply("حصلت مشكلة عندي. قول تاني.", "confused");
-            }
+            // The brain may be waiting on his server: run it off the UI thread so
+            // the face keeps breathing and the screen never freezes.
+            new Thread(() -> {
+                BrainEngine.Reply answer;
+                try {
+                    answer = brain.reply(heard);
+                } catch (RuntimeException e) {
+                    // A brain that throws must still leave one clean sentence.
+                    android.util.Log.w("Nour", "brain failed: " + e);
+                    answer = new BrainEngine.Reply("حصلت مشكلة عندي. قول تاني.", "confused");
+                }
+                final BrainEngine.Reply reply = answer;
+                ui.post(() -> deliver(reply, turn, heard));
+            }, "nour-brain").start();
+        });
+    }
+
+    /** Everything that happens once there is an answer: reminder, face, voice. */
+    private void deliver(BrainEngine.Reply incoming, int turn, String heard) {
+        BrainEngine.Reply reply = incoming;
             if (reply == null || reply.text == null || reply.text.trim().isEmpty()) {
                 reply = new BrainEngine.Reply("مش فاهماك. قولي تاني.", "confused");
+            }
+            if (reply.provisional) {
+                // His server is thinking. She says so now rather than going
+                // silent, and the real answer replaces the holding line when it
+                // lands - unless he has already moved on to a new turn.
+                speak(reply.text);
+                ui.postDelayed(() -> new Thread(() -> {
+                    BrainEngine.Reply late = model == null ? null : model.awaitPending(11000);
+                    ui.post(() -> {
+                        if (late == null || late.text == null || late.text.trim().isEmpty()) {
+                            if (model != null) android.util.Log.w("Nour",
+                                    "model failed: " + model.lastFailure()
+                                            + " / " + model.failureSentence());
+                            // A plain answer beats a second holding line.
+                            if (model != null && turn == turnToken) {
+                                BrainEngine.Reply plain = model.fallbackReply(heard);
+                                if (plain != null && plain.text != null) {
+                                    face.setFaceState(expressionFor(plain.expression));
+                                    speak(plain.text, plain.parts, styleFor(plain.expression));
+                                }
+                            }
+                            return;
+                        }
+                        if (turn != turnToken) return;      // he is already talking again
+                        face.setFaceState(expressionFor(late.expression));
+                        speak(late.text, late.parts, styleFor(late.expression));
+                    });
+                }, "nour-model-wait").start(), 250);
+                return;
             }
             if (reply.reminderAt > 0) {
                 String id = "r" + System.currentTimeMillis();
@@ -355,7 +411,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             // response: the expression is tied to what he said, not to a drift.
             face.setFaceState(expressionFor(reply.expression));
             speak(reply.text, reply.parts, styleFor(reply.expression));
-        });
     }
 
     @Override
@@ -577,6 +632,30 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         ui.postDelayed(() -> showError(sb.toString()), 800);
     }
 
+    /**
+     * The endpoint and its key arrive at runtime and nowhere else: an APK on a
+     * public release page cannot carry either. The extra is removed as soon as it
+     * is stored, so nothing can read it back out of the intent later.
+     */
+    private boolean applyModelConfigFromIntent() {
+        Intent intent = getIntent();
+        if (intent == null) return false;
+        String url = intent.getStringExtra("modelUrl");
+        String key = intent.getStringExtra("modelKey");
+        boolean stored = false;
+        if (url != null && !url.trim().isEmpty()) {
+            modelConfig.setUrl(url.trim());
+            intent.removeExtra("modelUrl");
+            stored = true;
+        }
+        if (key != null && !key.trim().isEmpty()) {
+            modelConfig.setKey(key.trim());
+            intent.removeExtra("modelKey");
+            stored = true;
+        }
+        return stored;
+    }
+
     // ------------------------------------------------------------------ sleep
 
     /**
@@ -709,7 +788,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /**
      * One question, once, at first launch. He asked for the microphone button to
      * go, so this is the whole onboarding: say yes and she learns his voice now,
-     * say no and she never asks again.
+     * say no and she asks once more a week later before it is final.
      *
      * The question waits for the microphone permission, because a yes with no
      * permission is a promise she cannot keep - and it is marked asked when it is
@@ -800,7 +879,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
      * Five recordings of her name, with what she heard shown after each one, then
      * the switch turns itself on. During enrollment nothing else holds the mic.
      */
-    /** Started by the first-launch question, and by nothing else. */
+    /** Started by the question, and by nothing else. */
     private void startEnrollment() {
         enrollVoice();
     }

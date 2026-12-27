@@ -11,7 +11,7 @@ android {
         minSdk 26
         targetSdk 34
         versionCode 18
-        versionName "1.3.1"
+        versionName "1.4.0"
 
         ndk {
             // arm64-v8a only. Every phone this build can run on is 64-bit, and the
@@ -35,6 +35,15 @@ android {
 
     buildFeatures {
         buildConfig true   // BuildConfig.DEBUG gates the debug-only state hook
+    }
+
+    defaultConfig {
+        // The API key, for a private build only. Empty unless someone passes
+        // -PnoorModelKey=..., so the tree and every ordinary artefact carry no key
+        // at all. The public build never passes it; that is the whole difference
+        // between the two artefacts.
+        buildConfigField "String", "MODEL_API_KEY",
+                "\"${project.findProperty('noorModelKey') ?: ''}\""
     }
 
     buildTypes {

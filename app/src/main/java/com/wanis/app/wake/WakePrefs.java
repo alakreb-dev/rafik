@@ -30,6 +30,15 @@ public final class WakePrefs {
         return prefs.getBoolean(KEY_ENABLED, false);
     }
 
+    /** The first-launch question was shown. A dismissal counts as answered. */
+    public boolean askedOnce() {
+        return prefs.getBoolean(KEY_ASKED, false);
+    }
+
+    public void setAskedOnce(boolean asked) {
+        prefs.edit().putBoolean(KEY_ASKED, asked).apply();
+    }
+
     /** When he said no, or 0 when he never has. */
     public long declinedAt() {
         return prefs.getLong(KEY_DECLINED_AT, 0L);
@@ -46,15 +55,6 @@ public final class WakePrefs {
 
     public void setDeclinedTwice(boolean twice) {
         prefs.edit().putBoolean(KEY_DECLINED_TWICE, twice).apply();
-    }
-
-    /** The first-launch question is asked once. A "no" is an answer, not a retry. */
-    public boolean askedOnce() {
-        return prefs.getBoolean(KEY_ASKED, false);
-    }
-
-    public void setAskedOnce(boolean asked) {
-        prefs.edit().putBoolean(KEY_ASKED, asked).apply();
     }
 
     public void setEnabled(boolean enabled) {

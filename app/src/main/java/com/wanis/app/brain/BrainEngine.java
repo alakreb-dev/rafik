@@ -28,24 +28,37 @@ public interface BrainEngine {
          * after the opening line is a real pause instead of a comma.
          */
         public final String[] parts;
+        /**
+         * True when this is a holding line and a better answer is still on its
+         * way. The caller speaks it now and speaks the real one when it lands;
+         * a reply that is not provisional is the answer.
+         */
+        public final boolean provisional;
 
-        public Reply(String text, String expression) { this(text, expression, 0L, null, null); }
+        public Reply(String text, String expression) {
+            this(text, expression, 0L, null, null, false);
+        }
+
+        public Reply(String text, String expression, boolean provisional) {
+            this(text, expression, 0L, null, null, provisional);
+        }
 
         public Reply(String text, String expression, long reminderAt, String reminderText) {
-            this(text, expression, reminderAt, reminderText, null);
+            this(text, expression, reminderAt, reminderText, null, false);
         }
 
         public Reply(String text, String expression, String[] parts) {
-            this(text, expression, 0L, null, parts);
+            this(text, expression, 0L, null, parts, false);
         }
 
         private Reply(String text, String expression, long reminderAt, String reminderText,
-                      String[] parts) {
+                      String[] parts, boolean provisional) {
             this.text = text;
             this.expression = expression;
             this.reminderAt = reminderAt;
             this.reminderText = reminderText;
             this.parts = parts;
+            this.provisional = provisional;
         }
     }
 
