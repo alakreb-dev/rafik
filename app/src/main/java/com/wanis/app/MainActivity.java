@@ -17,6 +17,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.wanis.app.actions.Actions;
 import com.wanis.app.asr.OnDeviceEngine;
 import com.wanis.app.asr.SpeechEngine;
 import com.wanis.app.audio.BargeIn;
@@ -227,6 +228,14 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
         ui.post(() -> {
             face.setFaceState(FaceView.State.THINKING);
+            // A command is a different request from a question: it goes to the
+            // phone first, and only what is not a command reaches the brain.
+            Actions.Outcome acted = Actions.act(this, heard);
+            if (acted != null) {
+                face.setFaceState(expressionFor(acted.expression));
+                speak(acted.spoken);
+                return;
+            }
             BrainEngine.Reply reply;
             try {
                 reply = brain.reply(heard);

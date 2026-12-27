@@ -15,6 +15,7 @@ public class ExactAlarmPermissionReceiver extends BroadcastReceiver {
         if (AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED
                 .equals(intent.getAction())) {
             new ReminderScheduler(context).rescheduleAll();
+            QueuedActionReceiver.rescheduleAll(context);
         }
     }
 }

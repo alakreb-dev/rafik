@@ -44,10 +44,10 @@ public final class NeuralVoice {
 
     /** In order of preference; the first that returns audio is remembered. */
     private static final String[] VOICES = {
-            "ar-SY-LaithNeural",     // male, closest reliable neighbour: ~600 ms
-            "ar-EG-ShakirNeural",    // the Egyptian male, when the service serves it
-            "ar-EG-SalmaNeural",     // Egyptian, female
-            "ar-SA-HamedNeural",     // male, formal
+            "ar-EG-SalmaNeural",     // Egyptian, female: her voice, and the reliable one
+            "ar-EG-ShakirNeural",    // Egyptian male, only if Salma is not served
+            "ar-SA-HamedNeural",     // formal male, last resort
+            "ar-SY-LaithNeural",     // Levantine male, furthest from her
     };
 
     private final Context context;
@@ -80,7 +80,10 @@ public final class NeuralVoice {
                 if (dead[i]) continue;
                 if (chosen != null && !VOICES[i].equals(chosen)) continue;
                 try {
-                    byte[] got = EdgeSpeech.synth(text, VOICES[i]);
+                    // The first try is short: on a working network the voice answers in well
+                    // under a second, so a slow first answer means the network is not working.
+                    int budget = (i == 0) ? EdgeSpeech.FIRST_TIMEOUT_MS : EdgeSpeech.TIMEOUT_MS;
+                    byte[] got = EdgeSpeech.synth(text, VOICES[i], budget);
                     if (got != null && got.length > 500) {
                         voice = VOICES[i];
                         audio = got;
@@ -88,6 +91,11 @@ public final class NeuralVoice {
                     }
                     dead[i] = true;
                     android.util.Log.w("Wanees", "voice returned no audio: " + VOICES[i]);
+                } catch (EdgeSpeech.ConnectFailure e) {
+                    // The connection itself failed. A second voice on the same network will
+                    // fail the same way, and he is waiting - fall back now, not in a minute.
+                    android.util.Log.w("Wanees", "voice unreachable: " + e.getMessage());
+                    break;
                 } catch (IOException e) {
                     dead[i] = true;
                     android.util.Log.w("Wanees", "voice failed: " + VOICES[i] + " " + e.getMessage());

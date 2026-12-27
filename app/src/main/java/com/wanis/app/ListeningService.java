@@ -49,7 +49,7 @@ public class ListeningService extends Service {
 
         Notification notification = new Notification.Builder(this, ReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("ونيس بيسمعك")
+                .setContentTitle("أنوسة بتسمعك")
                 .setContentText("المايك مفتوح طول ما هو شغال — دوس تقفله")
                 .setOngoing(true)
                 .setContentIntent(openPending)

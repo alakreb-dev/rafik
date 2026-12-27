@@ -25,9 +25,18 @@ final class EdgeSpeech {
     private static final String PATH =
             "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken="
                     + EdgeGec.TRUSTED_TOKEN;
-    private static final int TIMEOUT_MS = 15000;
+    static final int TIMEOUT_MS = 15000;
+
+    /** The first attempt gets a short leash: a network that is present but broken must not
+     *  cost him a minute of silence before the phone's own voice takes over. */
+    static final int FIRST_TIMEOUT_MS = 4000;
 
     private EdgeSpeech() { }
+
+    /** The connection could not be made at all: no route, no answer, a network leading nowhere. */
+    static final class ConnectFailure extends IOException {
+        ConnectFailure(IOException cause) { super(cause); }
+    }
 
     /** Null when the service accepted the request but produced no audio. */
     static byte[] synth(String text, String voice) throws IOException {
@@ -39,7 +48,14 @@ final class EdgeSpeech {
                 + "&ConnectionId=" + UUID.randomUUID().toString().replace("-", "")
                 + "&Sec-MS-GEC=" + EdgeGec.token()
                 + "&Sec-MS-GEC-Version=2-" + CHROME_VERSION;
-        EdgeSocket ws = EdgeSocket.open(HOST, query, ORIGIN, timeoutMs);
+        EdgeSocket ws;
+        try {
+            ws = EdgeSocket.open(HOST, query, ORIGIN, timeoutMs);
+        } catch (IOException e) {
+            // Nothing after this can succeed on the same network, so say so plainly and let
+            // the caller fall back instead of trying the remaining voices.
+            throw new ConnectFailure(e);
+        }
         try {
             String stamp = timestamp();
             ws.sendText("X-Timestamp:" + stamp + "\r\n"
