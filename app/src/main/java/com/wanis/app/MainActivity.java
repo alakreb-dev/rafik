@@ -99,6 +99,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /** True for a conversation started by a voice that is not the enrolled one. */
     private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
+    /** One more offer a week after a no, and then never again. */
+    private static final long ASK_AGAIN_AFTER_MS = 7L * 24 * 60 * 60 * 1000;
     private final Runnable sleepRunnable = this::goToSleep;
 
     private static final long DEDUPE_WINDOW_MS = 3000;
@@ -714,13 +716,37 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
      * shown, not when it is answered, so a dismissal still counts as answered.
      */
     private void maybeAskEnrollment() {
-        if (wakePrefs == null || wakePrefs.askedOnce()) return;
+        if (wakePrefs == null || enrollment == null) return;
+        if (enrollment.enrolled()) return;                 // nothing left to ask
         if (!Permissions.granted(this, Permissions.RECORD_AUDIO)) return;
+        if (wakePrefs.declinedTwice()) return;             // he said no twice; that is final
+        long declinedAt = wakePrefs.declinedAt();
+        if (declinedAt > 0 && System.currentTimeMillis() - declinedAt < ASK_AGAIN_AFTER_MS) {
+            return;                                        // the week has not passed yet
+        }
+        ui.postDelayed(this::askEnrollment, 1200);
+    }
+
+    /**
+     * The question itself. His no is respected for a week and then offered once
+     * more - not to wear him down, but because a feature he never got to see work
+     * should not be lost to one tap on the first day.
+     */
+    private void askEnrollment() {
+        if (wakePrefs == null || enrollment == null || enrollment.enrolled()) return;
         wakePrefs.setAskedOnce(true);
-        ui.postDelayed(() -> dialog("كلمة التنبيه",
+        dialog("كلمة التنبيه",
                 "عايزني أدرب على صوتك عشان أسمعك والتطبيق مقفول؟",
                 "أيوه", this::startEnrollment,
-                "لأ", () -> { }), 1200);
+                "لأ", this::declineEnrollment);
+    }
+
+    private void declineEnrollment() {
+        if (wakePrefs.declinedAt() == 0L) {
+            wakePrefs.setDeclinedAt(System.currentTimeMillis());
+        } else {
+            wakePrefs.setDeclinedTwice(true);              // asked, and asked again
+        }
     }
 
     /** How eagerly she listens is his call, not a constant. Three steps, one tap. */
@@ -731,7 +757,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         sensitivity.setGravity(Gravity.CENTER);
         sensitivity.setPadding(18, 10, 18, 10);
         sensitivity.setTextColor(0xCCFFFFFF);
-        sensitivity.setAlpha(wakePrefs.enabled() ? 0.9f : 0f);
+        sensitivity.setAlpha(wakePrefs.enabled() ? 0.9f : 0.35f);
         sensitivity.setOnClickListener(v -> {
             int level = wakePrefs.nextSensitivity();
             showError(com.wanis.app.wake.KeywordMatcher.describe(level));
@@ -739,6 +765,21 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 stopWakeService();
                 startWakeService();
             }
+        });
+        // Long press: off when she is listening, and the question again when she is
+        // not. Invisible on purpose, but it means neither state is a dead end - a
+        // microphone with no way back is a trap, not a minimal design.
+        sensitivity.setOnLongClickListener(v -> {
+            if (wakePrefs.enabled()) {
+                wakePrefs.setEnabled(false);
+                paintWakeChip(false);
+                stopWakeService();
+                showError("قفلت كلمة التنبيه. دوس مطول تاني لو عايز ترجعها.");
+                if (!asleep) beginHearing();
+            } else {
+                askEnrollment();
+            }
+            return true;
         });
         FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -750,7 +791,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private void paintWakeChip(boolean on) {
         if (wakeChip == null) return;
-        wakeChip.setAlpha(on ? 0.9f : 0f);
+        // Never fully hidden: this chip is also the way back to enrollment, so a
+        // state with no visible control would be the trap we just removed.
+        wakeChip.setAlpha(on ? 0.9f : 0.35f);
     }
 
     /**

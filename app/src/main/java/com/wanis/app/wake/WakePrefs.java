@@ -16,6 +16,8 @@ public final class WakePrefs {
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_SENSITIVITY = "sensitivity";
     private static final String KEY_ASKED = "asked";
+    private static final String KEY_DECLINED_AT = "declined_at";
+    private static final String KEY_DECLINED_TWICE = "declined_twice";
 
     private final SharedPreferences prefs;
 
@@ -26,6 +28,24 @@ public final class WakePrefs {
 
     public boolean enabled() {
         return prefs.getBoolean(KEY_ENABLED, false);
+    }
+
+    /** When he said no, or 0 when he never has. */
+    public long declinedAt() {
+        return prefs.getLong(KEY_DECLINED_AT, 0L);
+    }
+
+    public void setDeclinedAt(long millis) {
+        prefs.edit().putLong(KEY_DECLINED_AT, millis).apply();
+    }
+
+    /** A second no is final; the question does not come back after that. */
+    public boolean declinedTwice() {
+        return prefs.getBoolean(KEY_DECLINED_TWICE, false);
+    }
+
+    public void setDeclinedTwice(boolean twice) {
+        prefs.edit().putBoolean(KEY_DECLINED_TWICE, twice).apply();
     }
 
     /** The first-launch question is asked once. A "no" is an answer, not a retry. */
