@@ -236,3 +236,36 @@ s = s.replace(anchor2, '''    /** The first-launch question was shown. A dismiss
 open(p, 'w').write(s)
 print('wake prefs: applied')
 PY
+
+# The body sentence is read through SelfState, which needs something that can
+# actually attach a link. Without it R8 proves the link is always null, folds the
+# answer to "no body yet" and deletes the other half - the exact failure main
+# told us to check the dex for. It lives next to the UI script because both are
+# ours, not the robot agent's, and a merge loses both.
+python3 - <<'PY2'
+p = 'app/src/main/java/com/wanis/app/link/NxbLink.java'
+s = open(p).read()
+if 'SelfState.attach' in s:
+    print('link wiring: already applied')
+    raise SystemExit(0)
+if 'public boolean open()' not in s:
+    print('link wiring: no open() in this tree; nothing to do')
+    raise SystemExit(0)
+s = s.replace('import java.io.IOException;',
+              'import com.wanis.app.brain.SelfState;\n\nimport java.io.IOException;', 1)
+s = s.replace("""        state = State.BUSY;          // until the body says hello
+        return true;""",
+              """        state = State.BUSY;          // until the body says hello
+        // The body exists now, so what she says about herself has to know it. This
+        // is the line that turns the answer from "no body yet" to "I have one":
+        // the sentence is read from here, not written twice.
+        SelfState.attach(this);
+        return true;""", 1)
+s = s.replace("""    public void close() {
+        running = false;""",
+              """    public void close() {
+        running = false;
+        SelfState.attach(null);      // the body is gone; she says so again""", 1)
+open(p, 'w').write(s)
+print('link wiring: applied')
+PY2

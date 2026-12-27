@@ -1,5 +1,7 @@
 package com.wanis.app.link;
 
+import com.wanis.app.brain.SelfState;
+
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -91,6 +93,10 @@ public final class NxbLink implements SerialLink {
         heartbeatThread.setDaemon(true);
         heartbeatThread.start();
         state = State.BUSY;          // until the body says hello
+        // The body exists now, so what she says about herself has to know it. This
+        // is the line that turns the answer from "no body yet" to "I have one":
+        // the sentence is read from here, not written twice.
+        SelfState.attach(this);
         return true;
     }
 
@@ -117,6 +123,7 @@ public final class NxbLink implements SerialLink {
     @Override
     public void close() {
         running = false;
+        SelfState.attach(null);      // the body is gone; she says so again
         try {
             output.flush();
         } catch (IOException ignored) {
