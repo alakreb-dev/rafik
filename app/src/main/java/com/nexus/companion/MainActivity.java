@@ -2,7 +2,6 @@ package com.nexus.companion;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -16,50 +15,51 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.util.TypedValue;
+import android.view.Gravity;
 import android.view.View;
-import android.webkit.JavascriptInterface;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
-import android.webkit.WebSettings;
-import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import android.widget.Button;
-import android.widget.LinearLayout;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
 import android.widget.TextView;
 
+import com.nexus.companion.asr.OnDeviceEngine;
+import com.nexus.companion.asr.SpeechEngine;
+import com.nexus.companion.brain.Brain;
+import com.nexus.companion.face.FaceView;
 import com.nexus.companion.schedule.ReminderScheduler;
 import com.nexus.companion.schedule.ReminderStore;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
 import java.util.Locale;
 
 /**
- * The shell: the face and the conversation live in the web assets, and this class
- * gives them the three things a web page cannot do on Android - the microphone,
- * a voice, and alarms the operating system will deliver with the app closed.
+ * The app: a native face, native speech, native memory. No WebView, no HTML.
  *
- * The page never depends on this bridge existing; when it is missing (a plain
- * browser) it falls back to the browser's own speech. When it is present, the
- * bridge wins, because Android's recogniser and TTS are the ones that work with
- * the app in the background.
+ * Landscape, immersive, face only. It hears whenever it is open, stops the
+ * moment he speaks, and answers in the same language it heard.
+ *
+ * NOT RUN ON A DEVICE. There is no emulator on the machine this was written on,
+ * so every failure path here is a guess until he opens it - which is why the
+ * error surface is a real Arabic sentence on screen rather than a log line.
  */
-public class MainActivity extends Activity {
+public class MainActivity extends Activity implements SpeechEngine.Listener {
 
-    private WebView web;
+    private FaceView face;
+    private TextView errorLayer;
     private TextToSpeech tts;
     private boolean ttsReady = false;
     private SpeechRecognizer recognizer;
+    private SpeechEngine engine;
+    private final Brain brain = new Brain();
     private ReminderStore store;
     private ReminderScheduler scheduler;
-    private String lang = "ar-EG";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
-    private static final String ORIGIN = "https://appassets.local";
+    private String language = "ar-EG";
+    private boolean speaking = false;
+    private boolean listening = false;
+
     private static final int REQ_MIC = 41;
     private static final int REQ_NOTIF = 42;
 
@@ -71,105 +71,204 @@ public class MainActivity extends Activity {
         scheduler = new ReminderScheduler(this);
         scheduler.ensureChannel();
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-
-        web = new WebView(this);
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);          // the page keeps its memory in localStorage
-        s.setMediaPlaybackRequiresUserGesture(false);
-        s.setAllowFileAccess(true);
-        web.setWebViewClient(new AssetClient());
-        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        // A real https origin, not file://. Android's WebView refuses ES modules
-        // from file:// (opaque origin), which is what produced the black screen.
-        web.loadUrl(ORIGIN + "/index.html");
-        root.addView(web, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
+        FrameLayout root = new FrameLayout(this);
+        face = new FaceView(this);
+        root.addView(face, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+
         goImmersive();
+        reportMissed();
+        startListeningService();
 
         tts = new TextToSpeech(this, status -> {
             ttsReady = status == TextToSpeech.SUCCESS;
-            if (ttsReady) applyTtsLanguage(lang);
+            if (ttsReady) applyVoice(language);
+            else showError("مفيش صوت على الجهاز. هرد عليك بالكتابة بس.");
         });
 
         askInOrder();
-        reportMissed();
-        scheduler.rescheduleAll();
+        face.setFaceState(FaceView.State.LISTENING);
     }
 
-    /**
-     * Serves assets/ under a virtual https origin. Modules, localStorage and
-     * fetch then behave exactly as they do in Chrome over http, which is the
-     * only environment the page had ever been tested in.
-     */
-    private class AssetClient extends WebViewClient {
-        private final HashMap<String, String> types = new HashMap<>();
+    // ------------------------------------------------------------ permissions
 
-        AssetClient() {
-            types.put("html", "text/html; charset=utf-8");
-            types.put("js", "text/javascript; charset=utf-8");
-            types.put("mjs", "text/javascript; charset=utf-8");
-            types.put("css", "text/css; charset=utf-8");
-            types.put("json", "application/json; charset=utf-8");
-            types.put("webmanifest", "application/manifest+json; charset=utf-8");
-            types.put("svg", "image/svg+xml");
-            types.put("png", "image/png");
+    private void askInOrder() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !scheduler.canScheduleExact()) {
+            dialog("التذكير في وقته",
+                    "محتاج إذن \"المنبهات والتذكيرات\" عشان التذكير يجي في وقته وانا مقفول.",
+                    "افتح الإعدادات", () -> {
+                        Intent i = scheduler.exactAlarmSettingsIntent();
+                        if (i != null) startActivity(i);
+                    }, "بعدين", this::askNotifications);
+            return;
         }
-
-        @Override
-        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-            String url = request.getUrl().toString();
-            if (!url.startsWith(ORIGIN)) return null;
-            String path = url.substring(ORIGIN.length());
-            if (path.isEmpty() || path.equals("/")) path = "/index.html";
-            if (path.contains("..")) return null;
-            String asset = "www" + path;      // assets/www/...
-            try {
-                InputStream stream = getAssets().open(asset);
-                String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
-                String mime = types.containsKey(ext) ? types.get(ext) : "application/octet-stream";
-                HashMap<String, String> headers = new HashMap<>();
-                headers.put("Cache-Control", "no-store");
-                return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream);
-            } catch (IOException e) {
-                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
-                        new HashMap<>(), new ByteArrayInputStream(new byte[0]));
-            }
-        }
-
-        @Override
-        public void onReceivedError(WebView view, WebResourceRequest request,
-                                    android.webkit.WebResourceError error) {
-            if (request.isForMainFrame()) showFailure("مقدرتش أفتح الشاشة. اقفل التطبيق وافتحه تاني.");
-        }
-
-        @Override
-        public void onReceivedHttpError(WebView view, WebResourceRequest request,
-                                        WebResourceResponse response) {
-            if (request.isForMainFrame()) {
-                showFailure("فيه ملف ناقص في التطبيق (" + response.getStatusCode() + ").");
-            }
-        }
+        askNotifications();
     }
 
-    /** Never a black screen: if the page cannot start, say so in Arabic. */
-    private void showFailure(String message) {
-        runOnUiThread(() -> {
-            TextView label = new TextView(this);
-            label.setText(message + "\n\nلو ده اتكرر، ابعتلي صورة الشاشة دي.");
-            label.setTextSize(18);
-            label.setTextColor(0xFFFFD9A8);
-            label.setGravity(android.view.Gravity.CENTER);
-            label.setPadding(48, 48, 48, 48);
-            setContentView(label);
+    private void askNotifications() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            dialog("الإشعارات",
+                    "من غير الإشعارات التذكير هيحصل ومش هتشوفه.",
+                    "تمام", () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF),
+                    "لا", this::askMic);
+            return;
+        }
+        askMic();
+    }
+
+    private void askMic() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            dialog("المايك", "عشان أسمعك. من غيره مفيش كلام.",
+                    "تمام", () -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC),
+                    "لا", () -> showError("من غير المايك مش هسمعك. تقدر تفتحه من إعدادات التطبيق."));
+            return;
+        }
+        beginHearing();
+    }
+
+    private void beginHearing() {
+        if (engine != null) return;
+        engine = new OnDeviceEngine();
+        if (!engine.isAvailable(this)) {
+            showError("الموبايل ده مفيهوش خدمة استماع. مش هقدر أسمعك.");
+            face.setFaceState(FaceView.State.IDLE);
+            return;
+        }
+        engine.start(this, this);
+    }
+
+    // ---------------------------------------------------------------- hearing
+
+    /** Barge-in: he spoke, so stop talking, mid-sentence. */
+    @Override
+    public void onSpeechStarted() {
+        if (speaking) {
+            if (ttsReady) tts.stop();
+            speaking = false;
+        }
+        ui.post(() -> face.setFaceState(FaceView.State.LISTENING));
+    }
+
+    @Override
+    public void onPartial(SpeechEngine.Result result) {
+        ui.post(() -> face.setFaceState(FaceView.State.THINKING));
+    }
+
+    @Override
+    public void onFinal(SpeechEngine.Result result) {
+        final String heard = result.text == null ? "" : result.text.trim();
+        if (heard.isEmpty()) return;
+        if (result.languageTag != null && !result.languageTag.equals(language)) {
+            language = result.languageTag;
+            if (ttsReady) applyVoice(language);
+        }
+        ui.post(() -> {
+            face.setFaceState(FaceView.State.THINKING);
+            Brain.Reply reply = brain.reply(heard);
+            if (reply.reminderAt > 0) {
+                String id = "r" + System.currentTimeMillis();
+                ReminderStore.Reminder record = store.add(id, reply.reminderText, reply.text, reply.reminderAt);
+                ReminderScheduler.Result scheduled = scheduler.schedule(record);
+                if (scheduled == ReminderScheduler.Result.NEEDS_EXACT_ALARM_PERMISSION) {
+                    showError("هفضل فاكر التذكير، بس من غير إذن المنبهات ممكن يتأخر. "
+                            + "افتحه من إعدادات التطبيق.");
+                } else if (scheduled == ReminderScheduler.Result.NEEDS_NOTIFICATIONS) {
+                    showError("التذكير اتسجل، بس من غير إشعارات مش هتشوفه.");
+                }
+            }
+            face.setFaceState(FaceView.State.SPEAKING);
+            speak(reply.text);
         });
     }
 
-    /** The face is the whole screen: no status bar, no navigation bar. A swipe brings them back. */
+    @Override
+    public void onError(String message) {
+        ui.post(() -> {
+            showError(message);
+            face.setFaceState(FaceView.State.IDLE);
+        });
+    }
+
+    @Override
+    public void onClosed() {
+        ui.post(() -> face.setFaceState(FaceView.State.IDLE));
+    }
+
+    // ----------------------------------------------------------------- voice
+
+    private void applyVoice(String tag) {
+        String[] parts = tag.split("-");
+        Locale locale = parts.length > 1 ? new Locale(parts[0], parts[1]) : new Locale(parts[0]);
+        int result = tts.setLanguage(locale);
+        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+            showError("مفيش صوت عربي على الجهاز. الكلام هيظهر بس مش هتسمعه.");
+        }
+    }
+
+    private void speak(String text) {
+        if (!ttsReady) { face.setFaceState(FaceView.State.IDLE); return; }
+        speaking = true;
+        face.setFaceState(FaceView.State.SPEAKING);
+        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rafik");
+        // The engine gives no viseme data: drive the mouth on word boundaries
+        // where available, otherwise on a steady cadence.
+        tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+            @Override public void onStart(String id) { }
+            @Override public void onDone(String id) {
+                speaking = false;
+                ui.post(() -> { face.setMouth(0); face.setFaceState(FaceView.State.LISTENING); });
+            }
+            @Override public void onError(String id) {
+                speaking = false;
+                ui.post(() -> face.setFaceState(FaceView.State.LISTENING));
+            }
+            @Override public void onRangeStart(String id, int start, int end, int frame) {
+                ui.post(() -> face.setMouth(0.55f + (float) Math.random() * 0.35f));
+                ui.postDelayed(() -> face.setMouth(0.1f), 90);
+            }
+        });
+    }
+
+    // -------------------------------------------------------------- failures
+
+    private void showError(String message) {
+        runOnUiThread(() -> {
+            if (errorLayer == null) {
+                errorLayer = new TextView(this);
+                errorLayer.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+                errorLayer.setTextColor(0xFFFFD9A8);
+                errorLayer.setGravity(Gravity.CENTER);
+                errorLayer.setPadding(48, 48, 48, 48);
+                errorLayer.setBackgroundColor(0xE6000000);
+                errorLayer.setOnClickListener(v -> {
+                    ((ViewGroup) errorLayer.getParent()).removeView(errorLayer);
+                    errorLayer = null;
+                });
+                ((ViewGroup) face.getParent()).addView(errorLayer, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.BOTTOM));
+            }
+            errorLayer.setText(message + "\n\n(دوس عشان تخفيها)");
+        });
+    }
+
+    private void reportMissed() {
+        java.util.List<ReminderStore.Reminder> missed = store.markMissed();
+        if (missed.isEmpty()) return;
+        StringBuilder sb = new StringBuilder("تذكيرات فاتت وانت مش فاتح:\n");
+        for (ReminderStore.Reminder r : missed) sb.append("• ").append(r.text).append("\n");
+        ui.postDelayed(() -> showError(sb.toString()), 800);
+    }
+
+    private void startListeningService() {
+        Intent intent = new Intent(this, ListeningService.class)
+                .setAction(ListeningService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
+        else startService(intent);
+    }
+
     private void goImmersive() {
         View decor = getWindow().getDecorView();
         decor.setSystemUiVisibility(
@@ -179,6 +278,7 @@ public class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 
     @Override
@@ -187,232 +287,31 @@ public class MainActivity extends Activity {
         if (hasFocus) goImmersive();
     }
 
-    // ------------------------------------------------------------ permissions
+    private interface Action { void run(); }
 
-    /**
-     * Asked in the order that makes sense to a person: the thing that makes a
-     * reminder ring, then the thing that shows it, then the microphone.
-     */
-    private void askInOrder() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !scheduler.canScheduleExact()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("التذكير في وقته")
-                    .setMessage("محتاج إذن \"المنبهات والتذكيرات\" عشان التذكير يجي في وقته وانا مقفول. "
-                            + "من غيره هفضل فاكر التذكير، بس ممكن يتأخر.")
-                    .setPositiveButton("افتح الإعدادات", (d, w) -> {
-                        Intent i = scheduler.exactAlarmSettingsIntent();
-                        if (i != null) startActivity(i);
-                    })
-                    .setNegativeButton("بعدين", (d, w) -> askNotifications())
-                    .show();
-            return;
-        }
-        askNotifications();
-    }
-
-    private void askNotifications() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
-                != PackageManager.PERMISSION_GRANTED) {
-            new AlertDialog.Builder(this)
-                    .setTitle("الإشعارات")
-                    .setMessage("من غير الإشعارات التذكير هيحصل ومش هتشوفه. أسمح بيهم؟")
-                    .setPositiveButton("تمام", (d, w) ->
-                            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF))
-                    .setNegativeButton("لا", (d, w) -> askMic())
-                    .show();
-            return;
-        }
-        askMic();
-    }
-
-    private void askMic() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            new AlertDialog.Builder(this)
-                    .setTitle("المايك")
-                    .setMessage("عشان تسمعك. من غيره تقدر تكتب بس.")
-                    .setPositiveButton("تمام", (d, w) ->
-                            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC))
-                    .setNegativeButton("لا", (d, w) -> { })
-                    .show();
-        }
-    }
-
-    /** MIUI kills background apps unless these two are set; no dialog covers them. */
-    private void showMiuiScreen() {
+    private void dialog(String title, String message, String positive, Action onPositive,
+                        String negative, Action onNegative) {
         new AlertDialog.Builder(this)
-                .setTitle(R.string.miui_title)
-                .setMessage(getString(R.string.miui_body) + "\n\n"
-                        + getString(R.string.miui_step1) + "\n\n" + getString(R.string.miui_step2))
-                .setPositiveButton(R.string.miui_open, (d, w) -> {
-                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + getPackageName()));
-                    startActivity(i);
-                })
-                .setNegativeButton(R.string.miui_done, (d, w) -> { })
+                .setTitle(title)
+                .setMessage(message)
+                .setPositiveButton(positive, (d, w) -> onPositive.run())
+                .setNegativeButton(negative, (d, w) -> onNegative.run())
                 .show();
-    }
-
-    private void reportMissed() {
-        List<ReminderStore.Reminder> missed = store.markMissed();
-        if (missed.isEmpty()) return;
-        StringBuilder sb = new StringBuilder();
-        for (ReminderStore.Reminder r : missed) sb.append("• ").append(r.text).append("\n");
-        new AlertDialog.Builder(this)
-                .setTitle("تذكيرات فاتت وانت مش فاتح")
-                .setMessage(sb.toString())
-                .setPositiveButton("تمام", null)
-                .show();
-    }
-
-    // ------------------------------------------------------------------ voice
-
-    private void applyTtsLanguage(String tag) {
-        if (!ttsReady) return;
-        String[] parts = tag.split("-");
-        Locale locale = parts.length > 1 ? new Locale(parts[0], parts[1]) : new Locale(parts[0]);
-        int res = tts.setLanguage(locale);
-        if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
-            // Say so instead of speaking Egyptian text with an English voice.
-            callJs("companion.voiceFallback('" + tag + "')");
-        }
-    }
-
-    private void startListening() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            callJs("companion.onSpeechError('المايك مش مسموح')");
-            return;
-        }
-        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
-            callJs("companion.onSpeechError('الجهاز مفيهوش خدمة استماع')");
-            return;
-        }
-        if (recognizer == null) {
-            recognizer = SpeechRecognizer.createSpeechRecognizer(this);
-            recognizer.setRecognitionListener(new RecognitionListener() {
-                public void onReadyForSpeech(Bundle b) { }
-                public void onBeginningOfSpeech() { }
-                public void onRmsChanged(float v) { }
-                public void onBufferReceived(byte[] b) { }
-                public void onEndOfSpeech() { }
-                public void onError(int error) {
-                    callJs("companion.onSpeechError('" + error + "')");
-                }
-                public void onResults(Bundle results) {
-                    ArrayList<String> texts = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
-                    if (texts != null && !texts.isEmpty()) {
-                        callJs("companion.onSpeechResult(" + quote(texts.get(0)) + ")");
-                    }
-                }
-                public void onPartialResults(Bundle partial) { }
-                public void onEvent(int type, Bundle params) { }
-            });
-        }
-        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lang);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        recognizer.startListening(i);
-    }
-
-    private void speak(String text) {
-        if (!ttsReady) { callJs("companion.onSpeechEnd()"); return; }
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "rafik");
-        // The page needs to know when to stop animating the mouth.
-        ui.postDelayed(() -> callJs("companion.onSpeechEnd()"), Math.max(1200, text.length() * 90L));
-    }
-
-    private void callJs(String js) {
-        ui.post(() -> web.evaluateJavascript(js, null));
-    }
-
-    private static String quote(String s) {
-        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ") + "\"";
-    }
-
-    // ----------------------------------------------------------------- bridge
-
-    public class Bridge {
-        @JavascriptInterface
-        public void speak(String text) { MainActivity.this.speak(text); }
-
-        @JavascriptInterface
-        public void listen() { ui.post(MainActivity.this::startListening); }
-
-        @JavascriptInterface
-        public void stopListening() {
-            ui.post(() -> { if (recognizer != null) recognizer.stopListening(); });
-        }
-
-        @JavascriptInterface
-        public void setLanguage(String tag) {
-            lang = tag;
-            ui.post(() -> applyTtsLanguage(tag));
-        }
-
-        @JavascriptInterface
-        public String scheduleReminder(String text, String resolved, long dueAtMillis) {
-            String id = "r" + System.currentTimeMillis();
-            ReminderStore.Reminder r = store.add(id, text, resolved, dueAtMillis);
-            ReminderScheduler.Result result = scheduler.schedule(r);
-            return result.name();
-        }
-
-        @JavascriptInterface
-        public boolean cancelReminder(String id) {
-            scheduler.cancel(id);
-            return true;
-        }
-
-        @JavascriptInterface
-        public String upcoming() {
-            List<ReminderStore.Reminder> rows = store.upcoming();
-            StringBuilder sb = new StringBuilder("[");
-            for (int i = 0; i < rows.size(); i++) {
-                ReminderStore.Reminder r = rows.get(i);
-                if (i > 0) sb.append(",");
-                sb.append("{\"id\":\"").append(r.id).append("\",\"text\":")
-                        .append(quote(r.text)).append(",\"dueAt\":").append(r.dueAt).append("}");
-            }
-            return sb.append("]").toString();
-        }
-
-        @JavascriptInterface
-        public boolean canScheduleExact() { return scheduler.canScheduleExact(); }
-
-        @JavascriptInterface
-        public void openExactAlarmSettings() {
-            ui.post(() -> {
-                Intent i = scheduler.exactAlarmSettingsIntent();
-                if (i != null) startActivity(i);
-            });
-        }
-
-        @JavascriptInterface
-        public void openMiuiSettings() { ui.post(MainActivity.this::showMiuiScreen); }
-
-        @JavascriptInterface
-        public void reportFailure(String message) {
-            ui.post(() -> showFailure(message == null ? "حصل خطأ في الشاشة." : message));
-        }
-
-        @JavascriptInterface
-        public boolean isMiui() {
-            String manufacturer = Build.MANUFACTURER == null ? "" : Build.MANUFACTURER.toLowerCase(Locale.ROOT);
-            return manufacturer.contains("xiaomi") || manufacturer.contains("redmi")
-                    || manufacturer.contains("poco");
-        }
     }
 
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQ_NOTIF) askMic();
+        if (requestCode == REQ_MIC) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) beginHearing();
+            else showError("من غير المايك مش هسمعك.");
+        }
     }
 
     @Override
     protected void onDestroy() {
-        if (recognizer != null) recognizer.destroy();
+        if (engine != null) engine.stop();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();
     }

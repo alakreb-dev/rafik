@@ -7,9 +7,12 @@ unlocker except the person who ships it and the key it is signed with.
 - Package: `com.nexus.rafik`
 - minSdk 26, targetSdk 34, compileSdk 34, Java 17
 - Landscape, immersive, no dependencies
-- The page and the face live in `app/src/main/assets/www/`, served to the WebView over a virtual
-  https origin (`https://appassets.local/...`) by `shouldInterceptRequest` in `MainActivity`.
-  A `file://` origin cannot load ES modules - that is what made 0.1.0 open on a black screen.
+- Native: the face is drawn with `Canvas` in `FaceView`, the voice is the system recogniser and
+  `TextToSpeech`, reminders are SQLite plus `AlarmManager`, the brain is offline rules. There is no
+  WebView, no HTML and no assets inside the APK - the build refuses to package any.
+- The browser demo is the same face in a page, and it lives at the repo root in `demo/`. The Pages
+  workflow publishes that folder and nothing else, so the demo has its own host and the app has no
+  web code in it.
 
 ## Build
 
@@ -45,6 +48,10 @@ stop the app installing over the previous version.
 
 ## Version history
 
+- **0.2.0** (versionCode 4) - the app rewritten natively: Canvas face, system recogniser,
+  `TextToSpeech`, SQLite reminders, a microphone foreground service, offline rules. No WebView, no
+  assets, and no `INTERNET` permission in the manifest. Installs over 0.1.1 because the version code
+  is higher and the key is the same. **Not launched on a device.**
 - **0.1.2** - the artefact is named `Rafik-0.1.2.apk`. The app's own name is the only name in it;
   the build gate above exists so it stays that way. Same applicationId, so it installs over 0.1.1.
   Not launched on a device.

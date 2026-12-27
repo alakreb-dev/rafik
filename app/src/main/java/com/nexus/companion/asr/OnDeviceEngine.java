@@ -52,7 +52,9 @@ public class OnDeviceEngine implements SpeechEngine {
             recognizer = SpeechRecognizer.createSpeechRecognizer(context);
             recognizer.setRecognitionListener(new RecognitionListener() {
                 public void onReadyForSpeech(Bundle b) { }
-                public void onBeginningOfSpeech() { }
+                public void onBeginningOfSpeech() {
+                    if (listener != null) listener.onSpeechStarted();
+                }
                 public void onRmsChanged(float v) { }
                 public void onBufferReceived(byte[] b) { }
                 public void onEndOfSpeech() { }

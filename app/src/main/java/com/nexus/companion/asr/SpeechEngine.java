@@ -46,6 +46,9 @@ public interface SpeechEngine {
         void onError(String message);
         /** Called when the engine needs to be restarted; the service does that. */
         void onClosed();
+
+        /** He started talking. Stop the voice now - this is barge-in. */
+        default void onSpeechStarted() { }
     }
 
     /** Start a continuous session. The engine feeds [Listener] until stop(). */
