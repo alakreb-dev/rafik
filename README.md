@@ -22,8 +22,32 @@ The build machine has no network, so the Gradle cache must already hold the Andr
 
 Then align and sign with the release keystore, second alias `rafik` - see `SIGNING.md`.
 
+## Direction
+
+- Everything the app needs is bundled in the APK. Size is not a constraint; a feature is not worth
+  having if it depends on a download to work.
+- The app works with no network at all. The network is for learning and for updates, nothing else.
+- The learning pipeline is **not built** and has no settled design - there is no server model yet.
+  The architecture must not assume one exists: no feature may be blocked on a call home, and no
+  screen may wait for one.
+
+## The name
+
+This is Rafik. Nexus is the company; Nexus Unlocker is a different product with its own app. No
+artefact, package, label, log line, release tag or page here carries that other name. The build
+enforces it: the `checkProductName` task scans the manifest, resources, page assets and Java sources
+and fails the build when the word appears. The release artefact is named from `versionName` by
+`tools/make-release.sh`, so it is `Rafik-<version>.apk` and never anything else.
+
+The one place the other name survives is the signing certificate's own subject
+(`CN=Nexus Unlocker Rafik`). A certificate cannot be renamed without a new key, and a new key would
+stop the app installing over the previous version.
+
 ## Version history
 
+- **0.1.2** - the artefact is named `Rafik-0.1.2.apk`. The app's own name is the only name in it;
+  the build gate above exists so it stays that way. Same applicationId, so it installs over 0.1.1.
+  Not launched on a device.
 - **0.1.1** - the page loads from a virtual https origin instead of `file://`, so its modules run.
   Three visible Arabic failure screens replace a silent black one: a main-frame load error, a page
   script error, and a 3-second watchdog if the page never initialises. Built and signed, and the

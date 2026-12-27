@@ -10,8 +10,8 @@ android {
         applicationId "com.nexus.rafik"
         minSdk 26
         targetSdk 34
-        versionCode 2
-        versionName "0.1.1"
+        versionCode 3
+        versionName "0.1.2"
     }
 
     compileOptions {
@@ -43,3 +43,37 @@ dependencies {
     // Nothing. Every class used here is platform API, and the build machine's
     // offline cache has no AndroidX copy.
 }
+
+// ---------------------------------------------------------------- the name gate
+//
+// Rafik is its own product. Nexus is the company; Nexus Unlocker is a different
+// product with its own app, its own pages and its own name. Nothing a person can
+// see from this app - the launcher label, a string, the page, a log line - may
+// carry the other product's name. This task fails the build when it does, so the
+// rule is checked by the build instead of by whoever remembers it.
+//
+// It scans everything that ships: the manifest, resources, the page assets and
+// the Java sources (which is where a log line would be).
+tasks.register('checkProductName') {
+    def banned = ['unlocker']
+    def sources = [file('src/main/AndroidManifest.xml'), file('src/main/res'),
+                   file('src/main/assets'), file('src/main/java')]
+    inputs.files(sources)
+    doLast {
+        def offenders = []
+        sources.each { root ->
+            if (!root.exists()) return
+            def files = root.isDirectory() ? fileTree(root).files : [root]
+            files.each { f ->
+                if (!f.isFile()) return
+                def text = f.getText('UTF-8').toLowerCase()
+                banned.each { word -> if (text.contains(word)) offenders << f.name }
+            }
+        }
+        if (!offenders.isEmpty()) {
+            throw new GradleException("Rafik must not carry another product's name. Found it in: "
+                    + offenders.unique().sort().join(', '))
+        }
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn tasks.named('checkProductName') }
