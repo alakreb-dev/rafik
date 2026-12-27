@@ -40,14 +40,20 @@ public final class NeuralVoice {
     private static final String PATH =
             "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken="
                     + EdgeGec.TRUSTED_TOKEN;
-    private static final int TIMEOUT_MS = 15000;
+    /**
+     * Short on purpose. A network that is present but broken used to cost a
+     * minute of silence, one 15-second attempt per voice; silence is what makes
+     * it feel dead.
+     */
+    private static final int ATTEMPT_TIMEOUT_MS = 4500;
+    private static final long TOTAL_BUDGET_MS = 9000;
 
     /** In order of preference; the first that returns audio is remembered. */
     private static final String[] VOICES = {
             "ar-EG-SalmaNeural",     // Egyptian, female: her voice, and the reliable one
-            "ar-EG-ShakirNeural",    // Egyptian male, only if Salma is not served
-            "ar-SA-HamedNeural",     // formal male, last resort
-            "ar-SY-LaithNeural",     // Levantine male, furthest from her
+            "ar-EG-ShakirNeural",    // Egyptian male, kept as a fallback only
+            "ar-SA-HamedNeural",     // male, formal
+            "ar-SY-LaithNeural",     // male, Levantine
     };
 
     private final Context context;
@@ -76,34 +82,35 @@ public final class NeuralVoice {
         worker = new Thread(() -> {
             String voice = null;
             byte[] audio = null;
+            long deadline = System.currentTimeMillis() + TOTAL_BUDGET_MS;
             for (int i = 0; i < VOICES.length; i++) {
                 if (dead[i]) continue;
                 if (chosen != null && !VOICES[i].equals(chosen)) continue;
+                if (System.currentTimeMillis() > deadline) break;
                 try {
-                    // The first try is short: on a working network the voice answers in well
-                    // under a second, so a slow first answer means the network is not working.
-                    int budget = (i == 0) ? EdgeSpeech.FIRST_TIMEOUT_MS : EdgeSpeech.TIMEOUT_MS;
-                    byte[] got = EdgeSpeech.synth(text, VOICES[i], budget);
+                    byte[] got = EdgeSpeech.synth(text, VOICES[i], ATTEMPT_TIMEOUT_MS);
                     if (got != null && got.length > 500) {
                         voice = VOICES[i];
                         audio = got;
                         break;
                     }
                     dead[i] = true;
-                    android.util.Log.w("Wanees", "voice returned no audio: " + VOICES[i]);
-                } catch (EdgeSpeech.ConnectFailure e) {
-                    // The connection itself failed. A second voice on the same network will
-                    // fail the same way, and he is waiting - fall back now, not in a minute.
-                    android.util.Log.w("Wanees", "voice unreachable: " + e.getMessage());
+                    android.util.Log.w("Nour", "voice returned no audio: " + VOICES[i]);
+                } catch (EdgeSpeech.NoNetwork e) {
+                    // The network is present but not working. Trying the other three
+                    // voices would only add silence, so the phone speaks instead.
+                    android.util.Log.w("Nour", "no network for the voice: " + e.getMessage());
+                    chosen = null;
                     break;
                 } catch (IOException e) {
                     dead[i] = true;
-                    android.util.Log.w("Wanees", "voice failed: " + VOICES[i] + " " + e.getMessage());
+                    if (VOICES[i].equals(chosen)) chosen = null;
+                    android.util.Log.w("Nour", "voice failed: " + VOICES[i] + " " + e.getMessage());
                 }
                 if (chosen != null) break;
             }
             if (audio == null) {
-                ui.post(() -> listener.onError("الصوت الأونلاين مش راضي يشتغل"));
+                ui.post(() -> listener.onError("الصوت الأونلاين مش عارف يشتغل"));
                 return;
             }
             chosen = voice;
@@ -111,7 +118,7 @@ public final class NeuralVoice {
             final String usedVoice = voice;
             if (stopped) return;
             ui.post(() -> play(data, usedVoice));
-        }, "wanees-voice");
+        }, "nour-voice");
         worker.start();
     }
 
@@ -141,7 +148,7 @@ public final class NeuralVoice {
             player.start();
         } catch (IOException | RuntimeException e) {
             releasePlayer();
-            listener.onError("الصوت الأونلاين مش راضي يشتغل");
+            listener.onError("الصوت الأونلاين مش عارف يشتغل");
         }
     }
 

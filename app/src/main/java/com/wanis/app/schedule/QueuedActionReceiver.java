@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import com.wanis.app.R;
 import android.net.Uri;
 import android.util.Log;
 
@@ -80,7 +81,7 @@ public class QueuedActionReceiver extends BroadcastReceiver {
                 PendingIntent fire = fireIntent(context, id);
                 alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(at, fire), fire);
             } catch (RuntimeException e) {
-                Log.w("Wanees", "could not re-arm queued action " + id);
+                Log.w("Nour", "could not re-arm queued action " + id);
             }
         }
     }
@@ -88,7 +89,7 @@ public class QueuedActionReceiver extends BroadcastReceiver {
     private static PendingIntent fireIntent(Context context, String id) {
         Intent intent = new Intent(context, QueuedActionReceiver.class).setAction(ACTION_FIRE);
         intent.putExtra("id", id);
-        intent.setData(Uri.parse("wanees://queued/" + id));
+        intent.setData(Uri.parse("nour://queued/" + id));
         return PendingIntent.getBroadcast(context, id.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
@@ -111,7 +112,7 @@ public class QueuedActionReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         new ReminderScheduler(context).ensureChannel();
         Notification notification = new Notification.Builder(context, ReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText("دوس عشان أكمّل")
                 .setAutoCancel(true)

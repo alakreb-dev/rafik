@@ -37,9 +37,12 @@ find app/src/main/java -name '*.java' -print0 | xargs -0 sed -i "s/$old_pkg/$new
 # 2. gradle
 sed -i "s/namespace 'com.nexus.companion'/namespace '$new_pkg'/; s/applicationId \"com.nexus.rafik\"/applicationId \"$new_pkg\"/" app/build.gradle
 
-# 3. the name he sees
-sed -i "s|$old_name|$new_name|g" app/src/main/res/values/strings.xml
-find app/src/main/java -name '*.java' -print0 | xargs -0 sed -i "s|$old_name|$new_name|g"
+# 3. the name he sees. The earlier names go too: a tree from the robot agent carries
+#    whichever one it was written with, and none of them may survive into a build.
+for n in "$old_name" 'ونيس' 'أنوسة'; do
+    sed -i "s|$n|$new_name|g" app/src/main/res/values/strings.xml
+    find app/src/main/java -name '*.java' -print0 | xargs -0 sed -i "s|$n|$new_name|g"
+done
 
 # 4. ids that carried the old names
 find app/src/main/java -name '*.java' -print0 | xargs -0 sed -i \

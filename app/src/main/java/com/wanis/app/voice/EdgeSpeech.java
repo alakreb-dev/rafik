@@ -25,18 +25,14 @@ final class EdgeSpeech {
     private static final String PATH =
             "/consumer/speech/synthesize/readaloud/edge/v1?TrustedClientToken="
                     + EdgeGec.TRUSTED_TOKEN;
-    static final int TIMEOUT_MS = 15000;
+    private static final int TIMEOUT_MS = 15000;
 
-    /** The first attempt gets a short leash: a network that is present but broken must not
-     *  cost him a minute of silence before the phone's own voice takes over. */
-    static final int FIRST_TIMEOUT_MS = 4000;
+    /** The network itself is not there: every voice would fail the same way. */
+    static final class NoNetwork extends IOException {
+        NoNetwork(String why) { super(why); }
+    }
 
     private EdgeSpeech() { }
-
-    /** The connection could not be made at all: no route, no answer, a network leading nowhere. */
-    static final class ConnectFailure extends IOException {
-        ConnectFailure(IOException cause) { super(cause); }
-    }
 
     /** Null when the service accepted the request but produced no audio. */
     static byte[] synth(String text, String voice) throws IOException {
@@ -52,9 +48,8 @@ final class EdgeSpeech {
         try {
             ws = EdgeSocket.open(HOST, query, ORIGIN, timeoutMs);
         } catch (IOException e) {
-            // Nothing after this can succeed on the same network, so say so plainly and let
-            // the caller fall back instead of trying the remaining voices.
-            throw new ConnectFailure(e);
+            // Connect, TLS or the upgrade itself: not a property of the voice.
+            throw new NoNetwork(e.getMessage());
         }
         try {
             String stamp = timestamp();

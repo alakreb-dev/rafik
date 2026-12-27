@@ -27,7 +27,7 @@ public class ListeningService extends Service {
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
-            stopForeground(true);
+            stopForeground(STOP_FOREGROUND_REMOVE);   // API 24+, and minSdk is 26
             stopSelf();
             return START_NOT_STICKY;
         }
@@ -49,7 +49,7 @@ public class ListeningService extends Service {
 
         Notification notification = new Notification.Builder(this, ReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("أنوسة بتسمعك")
+                .setContentTitle("نور بتسمعك")
                 .setContentText("المايك مفتوح طول ما هو شغال — دوس تقفله")
                 .setOngoing(true)
                 .setContentIntent(openPending)

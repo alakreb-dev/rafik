@@ -37,6 +37,13 @@ public final class PhoneVoice {
     private String languageTag = "ar-EG";
     private boolean reported = false;
 
+    /**
+     * Both error forms are overridden on purpose. `onError(String)` is deprecated
+     * but still abstract in the platform class, so leaving it out does not
+     * compile - javac says so, which is how this was settled. The two-argument
+     * form is the one the engine calls.
+     */
+    @SuppressWarnings("deprecation")
     private final UtteranceProgressListener progress = new UtteranceProgressListener() {
         @Override public void onStart(String id) { }
 
@@ -45,7 +52,7 @@ public final class PhoneVoice {
         @Override public void onError(String id) { finish(id); }
 
         @Override public void onError(String id, int errorCode) {
-            android.util.Log.w("Wanees", "phone voice error " + errorCode + " on " + id);
+            android.util.Log.w("Nour", "phone voice error " + errorCode + " on " + id);
             finish(id);
         }
     };

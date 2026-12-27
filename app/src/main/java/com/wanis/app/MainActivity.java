@@ -125,7 +125,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
             @Override
             public void onVoice(String which) {
-                android.util.Log.i("Wanees", "voice: " + which);
+                android.util.Log.i("Nour", "voice: " + which);
             }
 
             @Override
@@ -151,7 +151,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private void askInOrder() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !scheduler.canScheduleExact()) {
             dialog("التذكير في وقته",
-                    "محتاج إذن \"المنبهات والتذكيرات\" عشان التذكير يجي في وقته وانا مقفول.",
+                    "محتاجة إذن \"المنبهات والتذكيرات\" عشان التذكير يجي في وقته وانا مقفولة.",
                     "افتح الإعدادات", () -> {
                         Intent i = scheduler.exactAlarmSettingsIntent();
                         if (i != null) startActivity(i);
@@ -241,18 +241,18 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 reply = brain.reply(heard);
             } catch (RuntimeException e) {
                 // A brain that throws must still leave one clean sentence.
-                android.util.Log.w("Wanees", "brain failed: " + e);
+                android.util.Log.w("Nour", "brain failed: " + e);
                 reply = new BrainEngine.Reply("حصلت مشكلة عندي. قول تاني.", "confused");
             }
             if (reply == null || reply.text == null || reply.text.trim().isEmpty()) {
-                reply = new BrainEngine.Reply("مش فاهمك. قول تاني.", "confused");
+                reply = new BrainEngine.Reply("مش فاهماك. قولي تاني.", "confused");
             }
             if (reply.reminderAt > 0) {
                 String id = "r" + System.currentTimeMillis();
                 ReminderStore.Reminder record = store.add(id, reply.reminderText, reply.text, reply.reminderAt);
                 ReminderScheduler.Result scheduled = scheduler.schedule(record);
                 if (scheduled == ReminderScheduler.Result.NEEDS_EXACT_ALARM_PERMISSION) {
-                    showError("هفضل فاكر التذكير، بس من غير إذن المنبهات ممكن يتأخر. "
+                    showError("هفضل فاكرة التذكير، بس من غير إذن المنبهات ممكن يتأخر. "
                             + "افتحه من إعدادات التطبيق.");
                 } else if (scheduled == ReminderScheduler.Result.NEEDS_NOTIFICATIONS) {
                     showError("التذكير اتسجل، بس من غير إشعارات مش هتشوفه.");
@@ -335,7 +335,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (barge != null || bargeUnavailable) return;
         if (!BargeIn.possible()) {
             bargeUnavailable = true;
-            android.util.Log.i("Wanees", "no echo canceller: barge-in off, tap only");
+            android.util.Log.i("Nour", "no echo canceller: barge-in off, tap only");
             return;
         }
         barge = new BargeIn(new BargeIn.Callback() {
@@ -347,7 +347,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             @Override
             public void onUnavailable(String reason) {
                 bargeUnavailable = true;
-                android.util.Log.i("Wanees", "barge-in unavailable: " + reason);
+                android.util.Log.i("Nour", "barge-in unavailable: " + reason);
                 ui.post(() -> barge = null);
             }
         });

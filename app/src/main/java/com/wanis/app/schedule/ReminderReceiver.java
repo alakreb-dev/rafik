@@ -40,7 +40,7 @@ public class ReminderReceiver extends BroadcastReceiver {
 
         Notification notification = new Notification.Builder(context, ReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("فاكرك")
+                .setContentTitle("فاكرة")
                 .setContentText(reminder.text)
                 .setStyle(new Notification.BigTextStyle()
                         .bigText(reminder.text + "\n" + reminder.resolved))

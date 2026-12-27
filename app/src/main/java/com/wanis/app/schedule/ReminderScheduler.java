@@ -25,7 +25,7 @@ import android.provider.Settings;
  */
 public class ReminderScheduler {
 
-    public static final String CHANNEL_ID = "wanis.reminders";
+    public static final String CHANNEL_ID = "nour.reminders";
 
     public enum Result { SCHEDULED, NEEDS_EXACT_ALARM_PERMISSION, NEEDS_NOTIFICATIONS, FAILED }
 
@@ -96,7 +96,7 @@ public class ReminderScheduler {
         intent.setAction(ReminderReceiver.ACTION_FIRE);
         intent.putExtra(ReminderReceiver.EXTRA_ID, id);
         intent.putExtra(ReminderReceiver.EXTRA_TEXT, text);
-        intent.setData(Uri.parse("wanis://reminder/" + id));
+        intent.setData(Uri.parse("nour://reminder/" + id));
         return PendingIntent.getBroadcast(context, id.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }

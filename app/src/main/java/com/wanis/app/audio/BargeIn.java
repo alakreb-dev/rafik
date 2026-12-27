@@ -75,12 +75,17 @@ public class BargeIn {
             return;
         }
 
-        record = new AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
-                RATE,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                Math.max(minBuffer, FRAME_SAMPLES * 2 * 4));
+        try {
+            record = new AudioRecord(
+                    MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                    RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    Math.max(minBuffer, FRAME_SAMPLES * 2 * 4));
+        } catch (RuntimeException e) {
+            callback.onUnavailable("المايك مش راضي يفتح");
+            return;
+        }
 
         if (record.getState() != AudioRecord.STATE_INITIALIZED) {
             record.release();
@@ -89,7 +94,15 @@ public class BargeIn {
             return;
         }
 
-        aec = AcousticEchoCanceler.create(record.getAudioSessionId());
+        try {
+            aec = AcousticEchoCanceler.create(record.getAudioSessionId());
+        } catch (RuntimeException e) {
+            // Includes SecurityException when MODIFY_AUDIO_SETTINGS is not granted:
+            // barge-in is off, the tap still works.
+            releaseRecord();
+            callback.onUnavailable("إلغاء الصدى مش مسموح");
+            return;
+        }
         if (aec == null) {
             releaseRecord();
             callback.onUnavailable("إلغاء الصدى مش راضي يشتغل");
@@ -97,12 +110,12 @@ public class BargeIn {
         }
         int enabled = aec.setEnabled(true);
         if (enabled != AcousticEchoCanceler.SUCCESS) {
-            android.util.Log.w("Wanees", "AEC refused to enable: " + enabled);
+            android.util.Log.w("Nour", "AEC refused to enable: " + enabled);
         }
 
         running = true;
         record.startRecording();
-        thread = new Thread(this::loop, "wanees-barge");
+        thread = new Thread(this::loop, "nour-barge");
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
     }
@@ -127,7 +140,7 @@ public class BargeIn {
             }
             if (bar < 0) {
                 bar = Math.max(echoPeak * RATIO, echoPeak + MARGIN);
-                android.util.Log.i("Wanees", "barge bar " + (int) bar
+                android.util.Log.i("Nour", "barge bar " + (int) bar
                         + " from measured echo peak " + (int) echoPeak);
             }
 

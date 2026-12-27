@@ -16,7 +16,7 @@ import java.util.List;
  */
 public class ReminderStore extends SQLiteOpenHelper {
 
-    private static final String DB_NAME = "wanis.db";
+    private static final String DB_NAME = "nour.db";
 
     public static class Reminder {
         public final String id;

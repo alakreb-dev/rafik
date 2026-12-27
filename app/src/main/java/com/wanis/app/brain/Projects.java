@@ -1,7 +1,7 @@
 package com.wanis.app.brain;
 
 /**
- * What أنوسة knows about his own projects, offline.
+ * What نور knows about his own projects, offline.
  *
  * Ported from `knowledge/alakreb.md` in his private repository
  * alakreb-dev/alakreb-ai-api. Only the project facts are kept: no address, no
@@ -25,10 +25,8 @@ public final class Projects {
         if (has(t, "بورتفوليو", "موقعك", "alakreb", "فيرسل", "vercel")) {
             return "موقعك الشخصي على جيت هاب بحساب alakreb-dev، وبيترفع على فيرسل.";
         }
-        // His own platform, by the name he calls it: an input pattern, and a reply about
-        // his project - not this app's name.
-        if (has(t, "نكسس", "nexus")) {   // name-gate: ok
-            return "نكسس منصتك: API بمفاتيح ودعوات وبوت تليجرام، وفيه كمان المساعد الشخصي.";   // name-gate: ok
+        if (has(t, "نكسس", "nexus")) {   // name-gate: ok - the company, not another product
+            return "نكسس منصتك: API بمفاتيح ودعوات وبوت تليجرام، وفيه كمان المساعد الشخصي.";
         }
         if (has(t, "لغة برمجة", "لغة البرمجة", "كلمات عربية")) {
             return "شغال على لغة برمجة بكلمات عربية.";

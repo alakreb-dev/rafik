@@ -10,7 +10,7 @@ import com.wanis.app.schedule.QueuedActionReceiver;
 /**
  * What he asked for, as something the phone does.
  *
- * أنوسة is a thing that does tasks, not a chat window: "شغل كذا", "افتح كذا",
+ * نور is a thing that does tasks, not a chat window: "شغل كذا", "افتح كذا",
  * "اعمل منبه", "كلم فلان", "ابعت رسالة". This router reads the utterance before
  * the brain does, because a command and a question are different requests - the
  * brain answers, the router acts.
@@ -89,12 +89,14 @@ public final class Actions {
             return new Outcome(DeviceActions.panel(activity, "wifi"), "neutral");
         }
         if (has(t, "البلوتوث", "bluetooth")) {
-            return new Outcome(DeviceActions.panel(activity, "bluetooth"), "neutral");
+            // No panel exists for bluetooth in API 34, and taking the screen is not
+            // ours to do: say it plainly instead of opening the settings app.
+            return new Outcome("مش مسموح لي أبدل البلوتوث لوحدي. الزرار في الشريط فوق.", "neutral");
         }
         if (has(t, "السطوع", "النور", "اضاءه الشاشه")) {
             int percent = brightness(t);
             if (percent > 0) return new Outcome(DeviceActions.brightness(activity, percent), "neutral");
-            return new Outcome(DeviceActions.panel(activity, "display"), "neutral");
+            return new Outcome("قولي النسبة: السطوع ٤٠.", "neutral");
         }
 
         if (t.matches("^(صور|صوريني|خد صوره|افتح الكاميرا).*")) {
@@ -122,7 +124,7 @@ public final class Actions {
                 String spoken = DeviceActions.openApp(activity, pkg);
                 if (spoken != null) return new Outcome(spoken, "happy");
             }
-            return new Outcome("مش لاقي تطبيق اسمه " + open + ".", "confused");
+            return new Outcome("مش لاقية تطبيق اسمه " + open + ".", "confused");
         }
         return null;
     }
@@ -146,7 +148,7 @@ public final class Actions {
             kind = QueuedActionReceiver.KIND_SMS;
         } else {
             target = AppIndex.resolve(activity, open);
-            if (target == null) return new Outcome("مش لاقي تطبيق اسمه " + open + ".", "confused");
+            if (target == null) return new Outcome("مش لاقية تطبيق اسمه " + open + ".", "confused");
             kind = QueuedActionReceiver.KIND_OPEN_APP;
         }
         boolean ok = QueuedActionReceiver.schedule(activity, at, kind, target, null);

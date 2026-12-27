@@ -32,11 +32,11 @@ cp "$tree/app/src/main/res/values/strings.xml" "$here/app/src/main/res/values/st
 sed -i 's|android:icon="@android:drawable/ic_btn_speak_now"|android:icon="@mipmap/ic_launcher"|' \
     "$here/app/src/main/AndroidManifest.xml"
 sed -i 's|\.setSmallIcon(android\.R\.drawable\.ic_btn_speak_now)|.setSmallIcon(R.drawable.ic_notification)|; s|\.setSmallIcon(android\.R\.drawable\.ic_popup_reminder)|.setSmallIcon(R.drawable.ic_notification)|' \
-    "$here/app/src/main/java/com/nexus/companion/ListeningService.java" \
-    "$here/app/src/main/java/com/nexus/companion/schedule/ReminderReceiver.java"
-grep -q "import com.nexus.companion.R;" "$here/app/src/main/java/com/nexus/companion/schedule/ReminderReceiver.java" || \
+    "$here/app/src/main/java/com/wanis/app/ListeningService.java" \
+    "$here/app/src/main/java/com/wanis/app/schedule/ReminderReceiver.java"
+grep -q "import com.nexus.companion.R;" "$here/app/src/main/java/com/wanis/app/schedule/ReminderReceiver.java" || \
     sed -i '0,/^import android.content.Intent;$/s//import android.content.Intent;\nimport com.nexus.companion.R;/' \
-        "$here/app/src/main/java/com/nexus/companion/schedule/ReminderReceiver.java"
+        "$here/app/src/main/java/com/wanis/app/schedule/ReminderReceiver.java"
 
 echo "merged. now check, in this order:"
 echo "  grep -rn 'quadraticTo' app/src/main/java   # must be empty; Android has quadTo"

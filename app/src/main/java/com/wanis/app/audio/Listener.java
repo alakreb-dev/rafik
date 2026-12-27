@@ -100,7 +100,7 @@ public class Listener {
 
         running = true;
         record.startRecording();
-        thread = new Thread(this::loop, "wanis-listener");
+        thread = new Thread(this::loop, "nour-listener");
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
     }

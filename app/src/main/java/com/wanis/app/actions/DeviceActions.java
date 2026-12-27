@@ -13,7 +13,7 @@ import android.provider.Settings;
 import android.view.KeyEvent;
 
 /**
- * The things أنوسة can actually do to the phone, with no dangerous permission.
+ * The things نور can actually do to the phone, with no dangerous permission.
  *
  * Every action here is an intent or a public API that Android lets an ordinary
  * app use: opening an app, media keys, the clock app's alarm and timer, the
@@ -88,14 +88,17 @@ public final class DeviceActions {
         Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM)
                 .putExtra(AlarmClock.EXTRA_HOUR, hour)
                 .putExtra(AlarmClock.EXTRA_MINUTES, minute)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "أنوسة")
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "نور")
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
         if (intent.resolveActivity(activity.getPackageManager()) == null) {
             return "مفيش تطبيق منبه على الموبايل.";
         }
         try {
             activity.startActivity(intent);
-            return "ظبطت المنبه على " + clockText(hour, minute) + ".";
+            // SKIP_UI means the clock app sets it without taking the screen, but
+            // there is no public way to read the alarm back, so the sentence says
+            // what actually happened rather than what we hope happened.
+            return "طلبت منبه " + clockText(hour, minute) + " من تطبيق الساعة.";
         } catch (RuntimeException e) {
             return "مقدرتش أظبط المنبه.";
         }
@@ -104,14 +107,14 @@ public final class DeviceActions {
     public static String timer(Activity activity, int seconds) {
         Intent intent = new Intent(AlarmClock.ACTION_SET_TIMER)
                 .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
-                .putExtra(AlarmClock.EXTRA_MESSAGE, "أنوسة")
+                .putExtra(AlarmClock.EXTRA_MESSAGE, "نور")
                 .putExtra(AlarmClock.EXTRA_SKIP_UI, true);
         if (intent.resolveActivity(activity.getPackageManager()) == null) {
             return "مفيش مؤقت على الموبايل.";
         }
         try {
             activity.startActivity(intent);
-            return "المؤقت شغال.";
+            return "طلبت مؤقت " + minutes(seconds) + " من تطبيق الساعة.";
         } catch (RuntimeException e) {
             return "مقدرتش أشغل المؤقت.";
         }
@@ -163,9 +166,9 @@ public final class DeviceActions {
                         ? new Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)
                         : new Intent(Settings.ACTION_WIFI_SETTINGS);
             } else if ("bluetooth".equals(which)) {
-                // There is no bluetooth panel action in API 34 (it arrived later),
-                // so this opens the bluetooth settings screen.
-                intent = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+                // API 34 has no bluetooth panel, and opening the settings screen
+                // would take him out of the app. So this refuses instead.
+                return null;
             } else {
                 intent = new Intent(Settings.ACTION_DISPLAY_SETTINGS);
             }
@@ -178,14 +181,15 @@ public final class DeviceActions {
         } catch (RuntimeException e) {
             return "مقدرتش أفتح الإعدادات.";
         }
-        if ("wifi".equals(which)) return "فتحت لوحة الواي فاي. التحويل من عندك.";
-        if ("bluetooth".equals(which)) return "فتحت لوحة البلوتوث. التحويل من عندك.";
+        if ("wifi".equals(which)) return "فتحت لوحة الواي فاي فوق الشاشة.";
         return "فتحت إعدادات الشاشة.";
     }
 
     public static String brightness(Activity activity, int percent) {
         if (!Settings.System.canWrite(activity)) {
-            return panel(activity, "display");
+            // Opening the display settings would take the screen from him. Refuse
+            // and say what is missing instead.
+            return "محتاجة إذن تعديل الإعدادات عشان أظبط النور. افتحه من إعدادات التطبيق.";
         }
         try {
             int value = Math.max(1, Math.min(255, percent * 255 / 100));
@@ -195,6 +199,12 @@ public final class DeviceActions {
         } catch (RuntimeException e) {
             return panel(activity, "display");
         }
+    }
+
+    static String minutes(int seconds) {
+        if (seconds % 3600 == 0) return (seconds / 3600) + " ساعة";
+        if (seconds % 60 == 0) return (seconds / 60) + " دقيقة";
+        return seconds + " ثانية";
     }
 
     static String clockText(int hour, int minute) {
