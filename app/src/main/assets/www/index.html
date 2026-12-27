@@ -115,6 +115,29 @@
   </div>
 </div>
 
+<script>
+  // If the module never runs, the screen would be black with no explanation.
+  // Say so instead, on the page itself and to the shell if it is listening.
+  window.addEventListener("error", function (e) {
+    var msg = (e && e.message) ? e.message : "خطأ غير معروف";
+    var box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;display:flex;align-items:center;justify-content:center;" +
+      "padding:32px;text-align:center;color:#ffd9a8;background:#000;font:16px/1.7 Tahoma,sans-serif;z-index:99";
+    box.textContent = "الشاشة وقعت: " + msg;
+    document.body.appendChild(box);
+    if (window.AndroidBridge && AndroidBridge.reportFailure) AndroidBridge.reportFailure("الشاشة وقعت: " + msg);
+  });
+  setTimeout(function () {
+    if (!window.companion) {
+      var box = document.createElement("div");
+      box.style.cssText = "position:fixed;inset:0;display:flex;align-items:center;justify-content:center;" +
+        "padding:32px;text-align:center;color:#ffd9a8;background:#000;font:16px/1.7 Tahoma,sans-serif;z-index:99";
+      box.textContent = "الصفحة ما اشتغلتش. لو انت شايف الشاشة دي، ابعتلي صورة منها.";
+      document.body.appendChild(box);
+      if (window.AndroidBridge && AndroidBridge.reportFailure) AndroidBridge.reportFailure("الصفحة ما اشتغلتش.");
+    }
+  }, 3000);
+</script>
 <script type="module" src="./app.js"></script>
 </body>
 </html>

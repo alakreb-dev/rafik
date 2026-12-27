@@ -18,6 +18,8 @@ import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.view.View;
 import android.webkit.JavascriptInterface;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -28,7 +30,11 @@ import android.widget.TextView;
 import com.nexus.companion.schedule.ReminderScheduler;
 import com.nexus.companion.schedule.ReminderStore;
 
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 
@@ -53,6 +59,7 @@ public class MainActivity extends Activity {
     private String lang = "ar-EG";
     private final Handler ui = new Handler(Looper.getMainLooper());
 
+    private static final String ORIGIN = "https://appassets.local";
     private static final int REQ_MIC = 41;
     private static final int REQ_NOTIF = 42;
 
@@ -73,9 +80,11 @@ public class MainActivity extends Activity {
         s.setDomStorageEnabled(true);          // the page keeps its memory in localStorage
         s.setMediaPlaybackRequiresUserGesture(false);
         s.setAllowFileAccess(true);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new AssetClient());
         web.addJavascriptInterface(new Bridge(), "AndroidBridge");
-        web.loadUrl("file:///android_asset/index.html");
+        // A real https origin, not file://. Android's WebView refuses ES modules
+        // from file:// (opaque origin), which is what produced the black screen.
+        web.loadUrl(ORIGIN + "/index.html");
         root.addView(web, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -90,6 +99,74 @@ public class MainActivity extends Activity {
         askInOrder();
         reportMissed();
         scheduler.rescheduleAll();
+    }
+
+    /**
+     * Serves assets/ under a virtual https origin. Modules, localStorage and
+     * fetch then behave exactly as they do in Chrome over http, which is the
+     * only environment the page had ever been tested in.
+     */
+    private class AssetClient extends WebViewClient {
+        private final HashMap<String, String> types = new HashMap<>();
+
+        AssetClient() {
+            types.put("html", "text/html; charset=utf-8");
+            types.put("js", "text/javascript; charset=utf-8");
+            types.put("mjs", "text/javascript; charset=utf-8");
+            types.put("css", "text/css; charset=utf-8");
+            types.put("json", "application/json; charset=utf-8");
+            types.put("webmanifest", "application/manifest+json; charset=utf-8");
+            types.put("svg", "image/svg+xml");
+            types.put("png", "image/png");
+        }
+
+        @Override
+        public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+            String url = request.getUrl().toString();
+            if (!url.startsWith(ORIGIN)) return null;
+            String path = url.substring(ORIGIN.length());
+            if (path.isEmpty() || path.equals("/")) path = "/index.html";
+            if (path.contains("..")) return null;
+            String asset = "www" + path;      // assets/www/...
+            try {
+                InputStream stream = getAssets().open(asset);
+                String ext = path.substring(path.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+                String mime = types.containsKey(ext) ? types.get(ext) : "application/octet-stream";
+                HashMap<String, String> headers = new HashMap<>();
+                headers.put("Cache-Control", "no-store");
+                return new WebResourceResponse(mime, "utf-8", 200, "OK", headers, stream);
+            } catch (IOException e) {
+                return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found",
+                        new HashMap<>(), new ByteArrayInputStream(new byte[0]));
+            }
+        }
+
+        @Override
+        public void onReceivedError(WebView view, WebResourceRequest request,
+                                    android.webkit.WebResourceError error) {
+            if (request.isForMainFrame()) showFailure("مقدرتش أفتح الشاشة. اقفل التطبيق وافتحه تاني.");
+        }
+
+        @Override
+        public void onReceivedHttpError(WebView view, WebResourceRequest request,
+                                        WebResourceResponse response) {
+            if (request.isForMainFrame()) {
+                showFailure("فيه ملف ناقص في التطبيق (" + response.getStatusCode() + ").");
+            }
+        }
+    }
+
+    /** Never a black screen: if the page cannot start, say so in Arabic. */
+    private void showFailure(String message) {
+        runOnUiThread(() -> {
+            TextView label = new TextView(this);
+            label.setText(message + "\n\nلو ده اتكرر، ابعتلي صورة الشاشة دي.");
+            label.setTextSize(18);
+            label.setTextColor(0xFFFFD9A8);
+            label.setGravity(android.view.Gravity.CENTER);
+            label.setPadding(48, 48, 48, 48);
+            setContentView(label);
+        });
     }
 
     /** The face is the whole screen: no status bar, no navigation bar. A swipe brings them back. */
@@ -313,6 +390,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void openMiuiSettings() { ui.post(MainActivity.this::showMiuiScreen); }
+
+        @JavascriptInterface
+        public void reportFailure(String message) {
+            ui.post(() -> showFailure(message == null ? "حصل خطأ في الشاشة." : message));
+        }
 
         @JavascriptInterface
         public boolean isMiui() {

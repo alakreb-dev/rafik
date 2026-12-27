@@ -7,8 +7,9 @@ unlocker except the person who ships it and the key it is signed with.
 - Package: `com.nexus.rafik`
 - minSdk 26, targetSdk 34, compileSdk 34, Java 17
 - Landscape, immersive, no dependencies
-- The face is drawn from `app/src/main/assets/` - the same files drive the browser preview and the
-  app, so the two cannot drift apart
+- The page and the face live in `app/src/main/assets/www/`, served to the WebView over a virtual
+  https origin (`https://appassets.local/...`) by `shouldInterceptRequest` in `MainActivity`.
+  A `file://` origin cannot load ES modules - that is what made 0.1.0 open on a black screen.
 
 ## Build
 
@@ -20,6 +21,15 @@ The build machine has no network, so the Gradle cache must already hold the Andr
     gradle --offline assembleRelease
 
 Then align and sign with the release keystore, second alias `rafik` - see `SIGNING.md`.
+
+## Version history
+
+- **0.1.1** - the page loads from a virtual https origin instead of `file://`, so its modules run.
+  Three visible Arabic failure screens replace a silent black one: a main-frame load error, a page
+  script error, and a 3-second watchdog if the page never initialises. Built and signed, and the
+  page itself was rendered and inspected - **not yet launched on a phone**.
+- **0.1.0** - first build. Compiles, signs, installs - and opened on a black screen, because the
+  WebView refused the ES module from a `file://` origin. Superseded; do not install.
 
 ## What it is not
 
