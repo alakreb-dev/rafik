@@ -47,7 +47,7 @@ public final class ModelBrain implements BrainEngine {
      * announces the wait: a companion that narrates its own slowness is worse
      * than one that is simply slow.
      */
-    private static final long SILENT_WAIT_MS = 7000;
+    private static final long SILENT_WAIT_MS = 6000;
     /** How long the whole answer may take before it is abandoned. */
     private static final long TOTAL_CAP_MS = 12_000;
     /** How much of the conversation travels with each turn. */

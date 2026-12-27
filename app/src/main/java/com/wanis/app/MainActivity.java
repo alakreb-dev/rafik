@@ -337,6 +337,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
         ui.post(() -> {
             face.setFaceState(FaceView.State.THINKING);
+            if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setThinking(true);
             // A command is a different request from a question: it goes to the
             // phone first, and only what is not a command reaches the brain.
             Actions.Outcome acted = Actions.act(this, heard);
@@ -394,6 +395,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             if ("confused".equals(reply.expression) && !heard.isEmpty()) {
                 spoken = "سمعت «" + heard + "»، مش فاهمها. قول تاني.";
             }
+            if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setThinking(false);
             // The face changes at the reply beat and holds through the spoken
             // response: the expression is tied to what he said, not to a drift.
             face.setFaceState(expressionFor(reply.expression));
