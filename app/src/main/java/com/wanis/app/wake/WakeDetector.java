@@ -9,11 +9,10 @@ package com.wanis.app.wake;
  * recording, no upload. If it cannot run on this phone it says so and the
  * microphone stays closed.
  *
- * No working implementation ships yet. The third-party engine (Porcupine) is out:
- * it has no free tier, so it would stop working a week after install. The detector
- * is being written in this tree and trained on his own voice. A detector that is
- * not there must not leave a microphone open, so {@link #isAvailable} is part of
- * the contract, and the class that ships today says exactly that.
+ * The implementation is {@link KeywordSpotter}: her name learned from his own
+ * five recordings, matched on the phone, with no account and no key. A detector
+ * that is not there must not leave a microphone open, so {@link #isAvailable} is
+ * part of the contract.
  */
 public interface WakeDetector {
 

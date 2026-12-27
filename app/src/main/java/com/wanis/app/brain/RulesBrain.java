@@ -27,6 +27,8 @@ public class RulesBrain implements BrainEngine {
             Pattern.compile("بعد\\s+(\\d{1,2})\\s*(ساعه|ساعات|ساعتين)");
 
     private String userName;
+    /** How many times he has said the slogan this session; it changes the answer. */
+    private int sloganCount;
     private final MemoryBrain memory;
 
     public RulesBrain() {
@@ -42,17 +44,26 @@ public class RulesBrain implements BrainEngine {
         String t = normalize(raw);
         if (t.isEmpty()) return new Reply("مسمعتش. قول تاني.", "neutral");
 
-        // His opening line. The recogniser will mangle it, so this matches the
+        // Her slogan. The recogniser will mangle it, so this matches the
         // distinctive words and the shape of the sentence, not the exact string.
+        // Heard any number of times; never spoken unless he says it first.
         // Memory first: what he told her before outranks anything she would guess.
         if (memory != null) {
             Reply remembered = memory.handle(t, raw);
             if (remembered != null) return remembered;
         }
 
-        if (isIntroPhrase(t)) {
-            return new Reply(Persona.INTRO_FULL, "happy",
-                    new String[]{Persona.INTRO_OPEN, Persona.INTRO_REST});
+        if (isSlogan(t)) {
+            String line = Persona.SLOGAN_REPEATS[sloganIndex()];
+            boolean first = sloganCount == 0;
+            sloganCount++;
+            if (first) {
+                // Two utterances: the pause after his line is a real pause.
+                return new Reply(line, "happy",
+                        new String[]{Persona.INTRO_OPEN, Persona.INTRO_REST});
+            }
+            // The face carries the joke as much as the words do.
+            return new Reply(line, sloganCount > 3 ? "content" : "happy");
         }
 
         if (t.matches(".*(ازيك|عامله ايه|عامل ايه|اخبارك|اهلا|صباح الخير|مساء الخير).*")) {
@@ -83,7 +94,9 @@ public class RulesBrain implements BrainEngine {
             return new Reply(SelfState.aboutSenses(), "neutral");
         }
         if (t.matches(".*(اسمك ايه|انتي مين|مين انتي|انتي مين).*")) {
-            return new Reply(Persona.WHO, "happy");
+            // Asked who she is, the introduction is the answer - his own line, not
+            // the slogan echo, which only makes sense after he says it.
+            return new Reply(Persona.INTRO_REST, "happy");
         }
         if (t.matches(".*(الساعه|الوقت).*")) {
             String time = new SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG")).format(new Date());
@@ -123,7 +136,17 @@ public class RulesBrain implements BrainEngine {
      * Two distinctive words plus a short utterance is enough; a long sentence that
      * happens to contain them is a conversation, not the phrase.
      */
-    private static boolean isIntroPhrase(String t) {
+    /**
+     * The ladder: his line first, then shorter and more amused, then the last
+     * three in rotation so no two consecutive answers are the same.
+     */
+    private int sloganIndex() {
+        int ladder = Persona.SLOGAN_REPEATS.length;
+        if (sloganCount < ladder) return sloganCount;
+        return ladder - 3 + (sloganCount % 3);
+    }
+
+    private static boolean isSlogan(String t) {
         String flat = t.replace("?", "").replace("!", "").replace(".", "").trim();
         boolean talks = flat.contains("بيتكلم") || flat.contains("بتكلم") || flat.contains("بنتكلم");
         boolean understands = flat.contains("بيفهم") || flat.contains("بفهم") || flat.contains("يفهم");

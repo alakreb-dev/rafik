@@ -27,17 +27,25 @@ public final class VoiceProfile {
     private static final double MAX_PITCH_HZ = 350;
     private static final double MIN_CORRELATION = 0.30;
 
-    /** Weight of pitch against the spectrum: pitch is the strongest cue we have. */
-    private static final double PITCH_WEIGHT = 2.0;
-    private static final double SPREAD_WEIGHT = 0.5;
-    private static final double BAND_WEIGHT = 1.0;
-    /** A quarter of an octave in log-pitch, in the units the vector uses. */
-    private static final double PITCH_SCALE = 0.25;
-    private static final double SPREAD_SCALE = 0.15;
-    private static final double BAND_SCALE = 1.0;
+    /**
+     * The distance is built to survive the ways one voice legitimately changes - a
+     * few Hz of pitch, a different room, a different distance from the phone - and
+     * still separate two different people. Pitch is measured in octaves and
+     * weighted hardest; the spectrum is compared by shape, not by level, so a
+     * louder or quieter recording does not read as a different person.
+     */
+    private static final double PITCH_WEIGHT = 1.2;
+    private static final double SPECTRAL_WEIGHT = 2.0;
+    private static final double SPREAD_WEIGHT = 0.4;
+    /** A third of an octave of pitch difference - a real voice drifts a few percent. */
+    private static final double PITCH_SCALE = 0.35;
+    private static final double SPREAD_SCALE = 0.30;
 
-    /** Above this distance the voice is treated as someone else. */
-    public static final double THRESHOLD = 1.15;
+    /**
+     * Calibrated on synthetic voices: the same voice with a few Hz of drift lands
+     * near 0.05, a stranger well above 0.6. Tuned on his phone, not here.
+     */
+    public static final double THRESHOLD = 0.55;
 
     private VoiceProfile() {
     }
@@ -74,13 +82,24 @@ public final class VoiceProfile {
             double total = 0;
             for (double b : frameBands) total += b;
             if (total <= 0) continue;
+            // Fractions, not logs: the shape of the spectrum matters, its level
+            // does not, and a fraction vector compares cleanly by angle.
             for (int b = 0; b < BANDS; b++) {
-                bands[b] += Math.log(1e-9 + frameBands[b] / total);
+                bands[b] += frameBands[b] / total;
             }
             voiced++;
         }
 
         if (voiced < 3 || pitchCount < 3) return null;
+
+        // Smooth across bands before anything compares them: a harmonic crossing
+        // a band edge is not a change of voice, and without this it reads as one.
+        double[] smoothed = new double[BANDS];
+        for (int b = 0; b < BANDS; b++) {
+            double left = bands[Math.max(0, b - 1)];
+            double right = bands[Math.min(BANDS - 1, b + 1)];
+            smoothed[b] = (left + 2 * bands[b] + right) / 4.0;
+        }
 
         double[] sorted = new double[pitchCount];
         System.arraycopy(pitches, 0, sorted, 0, pitchCount);
@@ -95,7 +114,7 @@ public final class VoiceProfile {
 
         float[] vector = new float[VECTOR];
         vector[0] = (float) median;
-        for (int b = 0; b < BANDS; b++) vector[1 + b] = (float) (bands[b] / voiced);
+        for (int b = 0; b < BANDS; b++) vector[1 + b] = (float) (smoothed[b] / voiced);
         vector[VECTOR - 1] = (float) spread;
         return vector;
     }
@@ -121,16 +140,22 @@ public final class VoiceProfile {
                 || enrolled.length != VECTOR || heard.length != VECTOR) {
             return Double.MAX_VALUE;
         }
-        double sum = 0;
-        double d = (enrolled[0] - heard[0]) / PITCH_SCALE;
-        sum += PITCH_WEIGHT * d * d;
-        d = (enrolled[VECTOR - 1] - heard[VECTOR - 1]) / SPREAD_SCALE;
-        sum += SPREAD_WEIGHT * d * d;
+        double pitch = Math.abs(enrolled[0] - heard[0]) / PITCH_SCALE;
+        double spread = Math.abs(enrolled[VECTOR - 1] - heard[VECTOR - 1]) / SPREAD_SCALE;
+
+        double dot = 0;
+        double normA = 0;
+        double normB = 0;
         for (int b = 1; b <= BANDS; b++) {
-            double bd = (enrolled[b] - heard[b]) / BAND_SCALE;
-            sum += BAND_WEIGHT * bd * bd;
+            dot += enrolled[b] * heard[b];
+            normA += enrolled[b] * enrolled[b];
+            normB += heard[b] * heard[b];
         }
-        return Math.sqrt(sum);
+        double spectral = (normA <= 0 || normB <= 0)
+                ? 1.0                                    // nothing to compare: treat as different
+                : 1.0 - dot / Math.sqrt(normA * normB);  // 0 same shape, up to 2 opposite
+
+        return PITCH_WEIGHT * pitch + SPECTRAL_WEIGHT * spectral + SPREAD_WEIGHT * spread;
     }
 
     public static boolean matches(float[] enrolled, float[] heard) {

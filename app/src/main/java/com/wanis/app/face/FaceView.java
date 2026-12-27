@@ -46,6 +46,12 @@ public class FaceView extends View {
     private static final long SLEEP_AFTER_MS = 15000;
     /** About 13 breaths a minute: slow enough to read as resting, not as frozen. */
     private static final float BREATH_PERIOD_MS = 4600f;
+    /**
+     * How far the face rises and falls, in drawing units (about a pixel and a half
+     * on his phone). Too small reads as a frozen image, too large reads as a
+     * pulsing blob. This is the one number to change if it looks dead.
+     */
+    private static final float BREATH_AMPLITUDE = 3.4f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -165,7 +171,7 @@ public class FaceView extends View {
         float breath = (float) Math.sin(2 * Math.PI * (now % (long) BREATH_PERIOD_MS) / BREATH_PERIOD_MS);
         float sleepDepth = state == State.ASLEEP ? 1f : (state == State.WAKING ? 0.35f : 0f);
         if (sleepDepth > 0f) {
-            cy += breath * 3.4f * s * sleepDepth;
+            cy += breath * BREATH_AMPLITUDE * s * sleepDepth;
         }
 
         // his eyes are large relative to the screen: keep them large

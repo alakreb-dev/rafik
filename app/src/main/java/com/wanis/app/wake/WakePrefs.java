@@ -4,25 +4,17 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 /**
- * The wake word's settings, and nothing else.
+ * The wake word's two settings, and nothing else: whether she is listening, and
+ * how eagerly. His voice lives in {@link WakeEnrollment}, not here.
  *
- * There is no key and no account: the engine that needed one is out, and the
- * detector is written in this tree instead. Nothing here is a secret.
+ * There is no account, no key and no service behind the wake word: the only
+ * thing that can recognise him is the phone that heard him record it.
  */
 public final class WakePrefs {
 
     private static final String FILE = "nour-wake";
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_SENSITIVITY = "sensitivity";
-    private static final String KEY_PHRASE = "phrase";
-
-    /**
-     * The phrase the engine will listen for once one exists. No model file ships
-     * yet: res/raw is empty until the engine is chosen, so this name alone wakes
-     * nothing. Kept as a name rather than a filename so nothing points at a file
-     * that is not in the tree.
-     */
-    public static final String DEFAULT_PHRASE = "ya_noor";
 
     private final SharedPreferences prefs;
 
@@ -39,16 +31,22 @@ public final class WakePrefs {
         prefs.edit().putBoolean(KEY_ENABLED, enabled).apply();
     }
 
-    /** 0.5 is the engine's default; higher hears more and mistakes more. */
-    public float sensitivity() {
-        return prefs.getFloat(KEY_SENSITIVITY, 0.5f);
+    /**
+     * 0 low, 1 normal, 2 high. Higher catches more of him and more of the
+     * television; the failure he cannot tolerate is being ignored, so the default
+     * leans towards catching him.
+     */
+    public int sensitivity() {
+        return Math.max(0, Math.min(2, prefs.getInt(KEY_SENSITIVITY, 1)));
     }
 
-    public void setSensitivity(float value) {
-        prefs.edit().putFloat(KEY_SENSITIVITY, Math.max(0f, Math.min(1f, value))).apply();
+    public void setSensitivity(int value) {
+        prefs.edit().putInt(KEY_SENSITIVITY, Math.max(0, Math.min(2, value))).apply();
     }
 
-    public String phrase() {
-        return prefs.getString(KEY_PHRASE, DEFAULT_PHRASE);
+    public int nextSensitivity() {
+        int next = (sensitivity() + 1) % 3;
+        setSensitivity(next);
+        return next;
     }
 }

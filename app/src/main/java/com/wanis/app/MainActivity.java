@@ -29,6 +29,8 @@ import com.wanis.app.permissions.Permissions;
 import com.wanis.app.schedule.ReminderScheduler;
 import com.wanis.app.schedule.ReminderStore;
 import com.wanis.app.voice.Speech;
+import com.wanis.app.voicecheck.VoiceCheck;
+import com.wanis.app.wake.WakeEnrollment;
 import com.wanis.app.wake.WakePrefs;
 import com.wanis.app.wake.WakeService;
 
@@ -85,6 +87,15 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
      * told to do at a time - and she never speaks unprompted.
      */
     private boolean asleep = false;
+    /**
+     * The voice check: a convenience, not an identity. It gates the wake word and
+     * nothing else, and when it is unsure she asks rather than ignores him.
+     */
+    private VoiceCheck voice;
+    /** His five recordings of her name, and the switch that turns listening on. */
+    private WakeEnrollment enrollment;
+    /** True for a conversation started by a voice that is not the enrolled one. */
+    private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
     private final Runnable sleepRunnable = this::goToSleep;
 
@@ -119,6 +130,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // The wake word is off until he turns it on: a microphone that is always
         // open is his decision, not a default.
         wakePrefs = new WakePrefs(this);
+        voice = new VoiceCheck(this);
+        enrollment = new WakeEnrollment(this);
         addWakeToggle(root);
         if (wakePrefs.enabled()) startWakeService();
 
@@ -165,8 +178,10 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // Tapping the face is the one interruption that cannot misfire: it is
         // his finger, not a guess about what the microphone heard.
         face.setOnClickListener(v -> {
-            // A tap is the one wake that cannot misfire: it is his finger.
-            if (asleep) wakeUp(); else stopSpeaking();
+            // A tap wakes her in every state, exactly like her name: the sleep
+            // model must never be able to trap him.
+            if (asleep || face.getFaceState() == FaceView.State.ASLEEP) wakeUp();
+            else stopSpeaking();
         });
 
         askEverything();
@@ -575,18 +590,52 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             engine = null;
         }
         face.setFaceState(FaceView.State.ASLEEP);
+        if (strangerSession) {
+            // The conversation is over; what she remembers about him comes back.
+            strangerSession = false;
+            brain = new RulesBrain(memories);
+        }
         resumeDetector();
     }
 
     /** Name heard, or a tap: wake, say one word, then listen. */
     private void wakeUp() {
         ui.removeCallbacks(sleepRunnable);
-        boolean wasAsleep = asleep;
+        boolean wasAsleep = asleep || face.getFaceState() == FaceView.State.ASLEEP;
         asleep = false;
-        pauseDetector();          // the recogniser is about to want the microphone
+        pauseDetector();          // nothing else may hold the microphone from here
         face.setFaceState(FaceView.State.WAKING);
+        if (!wasAsleep) {
+            beginHearing();
+            resetSleepTimer();
+            return;
+        }
+        if (voice != null && voice.hasProfile()) {
+            // The gate listens for a moment to the voice that just said her name.
+            // It is a convenience: it can be imitated, and it never claims to know
+            // who anyone is.
+            new Thread(() -> {
+                short[] heard = voice.record(900);
+                VoiceCheck.Gate gate = voice.gate(heard);
+                ui.post(() -> greet(gate));
+            }, "nour-voice-gate").start();
+        } else {
+            greet(VoiceCheck.Gate.NO_PROFILE);
+        }
+    }
+
+    /** One word, then listening - unless the voice was not his, and then a question. */
+    private void greet(VoiceCheck.Gate gate) {
+        strangerSession = gate == VoiceCheck.Gate.ASK_WHO;
+        if (strangerSession) {
+            // Failing open, deliberately: she does not ignore him and she does not
+            // lock. She just does not use what she remembers about him.
+            brain = new RulesBrain();
+            speech.speak("مين معايا؟");
+        } else {
+            speech.speak("نعم؟");
+        }
         beginHearing();
-        if (wasAsleep) speech.speak("نعم؟");
         resetSleepTimer();
     }
 
@@ -617,7 +666,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     }
 
     private boolean detectorUsable() {
-        return wakePrefs != null && wakePrefs.enabled() && WakeService.detectorAvailable();
+        return wakePrefs != null && wakePrefs.enabled()
+                && enrollment != null && enrollment.enrolled();
     }
 
     private void pauseDetector() {
@@ -652,9 +702,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     // ------------------------------------------------------------- wake word
 
     /**
-     * One small switch in the corner, because turning an always-on microphone on
-     * has to be a visible act with a visible state. Amber means she is waiting
-     * for her name; grey means the microphone is closed.
+     * Two controls in the corner. The microphone is on, off, and - double tap -
+     * the place she learns his voice. The sensitivity chip appears only while she
+     * is on, because how eagerly she listens is a setting, not a constant.
      */
     private void addWakeToggle(ViewGroup root) {
         final TextView toggle = new TextView(this);
@@ -663,26 +713,116 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         toggle.setGravity(Gravity.CENTER);
         toggle.setPadding(24, 16, 24, 16);
         paintWakeToggle(toggle, wakePrefs.enabled());
+        final long[] lastTap = {0L};
         toggle.setOnClickListener(v -> {
-            boolean on = !wakePrefs.enabled();
-            wakePrefs.setEnabled(on);
-            paintWakeToggle(toggle, on);
-            if (on) startWakeService(); else stopWakeService();
-            if (on && !WakeService.detectorAvailable()) {
-                showError("كلمة التنبيه لسه مش متثبتة في النسخة دي، فهي مقفولة "
-                        + "والمايك مش شغال. هتشتغل في تحديث، ومش محتاجة منك حاجة.");
+            long now = System.currentTimeMillis();
+            if (now - lastTap[0] < 350) {
+                lastTap[0] = 0L;
+                enrollVoice(toggle);        // two taps: learn his voice again
+                return;
             }
+            lastTap[0] = now;
+            if (wakePrefs.enabled()) {
+                wakePrefs.setEnabled(false);
+                paintWakeToggle(toggle, false);
+                stopWakeService();
+                if (!asleep) beginHearing();
+                return;
+            }
+            // Turning it on for the first time is an onboarding step, not a switch:
+            // she cannot listen for a voice she has never heard.
+            if (!enrollment.enrolled()) {
+                enrollVoice(toggle);
+                return;
+            }
+            wakePrefs.setEnabled(true);
+            paintWakeToggle(toggle, true);
+            startWakeService();
         });
+
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
         params.setMargins(0, 0, 24, 12);
         root.addView(toggle, params);
+
+        // How eagerly she listens is his call, not a constant. Three steps, one tap.
+        final TextView sensitivity = new TextView(this);
+        sensitivity.setText("حساسية");
+        sensitivity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        sensitivity.setGravity(Gravity.CENTER);
+        sensitivity.setPadding(18, 10, 18, 10);
+        sensitivity.setTextColor(0xCCFFFFFF);
+        sensitivity.setAlpha(wakePrefs.enabled() ? 0.9f : 0f);
+        sensitivity.setOnClickListener(v -> {
+            int level = wakePrefs.nextSensitivity();
+            showError(com.wanis.app.wake.KeywordMatcher.describe(level));
+            if (wakePrefs.enabled()) {
+                stopWakeService();
+                startWakeService();
+            }
+        });
+        FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        chip.setMargins(0, 0, 24, 64);
+        root.addView(sensitivity, chip);
     }
 
     private void paintWakeToggle(TextView toggle, boolean on) {
         toggle.setTextColor(on ? 0xFFFFC15E : 0x66FFFFFF);
         toggle.setAlpha(on ? 1f : 0.55f);
+    }
+
+    /**
+     * Five recordings of her name, with what she heard shown after each one, then
+     * the switch turns itself on. During enrollment nothing else holds the mic.
+     */
+    private void enrollVoice(final TextView toggle) {
+        final TextView prompt = new TextView(this);
+        prompt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        prompt.setTextColor(0xFFFFE0B2);
+        prompt.setGravity(Gravity.CENTER);
+        prompt.setBackgroundColor(0xE6000000);
+        ((ViewGroup) face.getParent()).addView(prompt, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        pauseDetector();
+        if (engine != null) {
+            engine.stop();
+            engine = null;
+        }
+        final java.util.List<short[]> samples = new java.util.ArrayList<>();
+        enrollStep(prompt, toggle, samples, 0);
+    }
+
+    private void enrollStep(final TextView prompt, final TextView toggle,
+                            final java.util.List<short[]> samples, final int round) {
+        if (round >= WakeEnrollment.SAMPLES) {
+            boolean saved = enrollment.save(samples);
+            ((ViewGroup) prompt.getParent()).removeView(prompt);
+            if (saved) {
+                wakePrefs.setEnabled(true);
+                paintWakeToggle(toggle, true);
+                startWakeService();
+                showError("اتسجلت. هسمع اسمي منك دلوقتي. جرب تقوله وأنا ساكتة.");
+            } else {
+                showError("مسمعتش اسمي واضح في التسجيلات. جرب تاني في مكان هادي.");
+            }
+            if (!asleep) beginHearing();
+            return;
+        }
+        prompt.setText("قول «يا نور» (" + (round + 1) + "/" + WakeEnrollment.SAMPLES + ")");
+        ui.postDelayed(() -> new Thread(() -> {
+            short[] pcm = enrollment.record();
+            WakeEnrollment.Sample heard = enrollment.describe(pcm);
+            ui.post(() -> {
+                if (heard.heard) samples.add(pcm);
+                prompt.setText((heard.heard ? heard.describe() : "مسمعتش، تاني")
+                        + "\nقول «يا نور» (" + (round + 2) + "/" + WakeEnrollment.SAMPLES + ")");
+                ui.postDelayed(() -> enrollStep(prompt, toggle, samples, round + 1), 450);
+            });
+        }, "nour-enroll").start(), 700);
     }
 
     private void startWakeService() {

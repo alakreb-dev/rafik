@@ -47,15 +47,6 @@ public class WakeService extends Service implements WakeDetector.Listener {
     };
 
     private WakeDetector detector;
-
-    /**
-     * Whether a detector that can actually hear exists in this build. The seam's
-     * own answer, asked without starting a service or opening a microphone, so the
-     * screen can decide between sleeping and staying awake.
-     */
-    public static boolean detectorAvailable() {
-        return new NoWakeDetector().isAvailable();
-    }
     private WakePrefs prefs;
     private String status = "بتسمع اسمها";
 
@@ -63,7 +54,7 @@ public class WakeService extends Service implements WakeDetector.Listener {
     public void onCreate() {
         super.onCreate();
         prefs = new WakePrefs(this);
-        detector = new NoWakeDetector();
+        detector = new KeywordSpotter(this);
     }
 
     @Override
