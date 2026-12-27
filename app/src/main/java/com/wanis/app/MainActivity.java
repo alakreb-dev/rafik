@@ -317,7 +317,10 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // What the recogniser actually returned. The only way to tune the opening
         // phrase against a recogniser with no Egyptian model: logcat, never screen.
         android.util.Log.i("Nour", "heard: " + heard);
-        if (result.languageTag != null && !result.languageTag.equals(language)) {
+        // The recogniser is pinned to ar-EG. It sometimes reports back a shorter
+        // tag ("ar") or another Arabic locale; adopting that would quietly move
+        // her to MSA, so only a different *language* is worth following.
+        if (result.languageTag != null && !result.languageTag.startsWith("ar")) {
             language = result.languageTag;
             speech.setLanguage(language);
         }
@@ -366,35 +369,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             if (reply == null || reply.text == null || reply.text.trim().isEmpty()) {
                 reply = new BrainEngine.Reply("مش فاهماك. قولي تاني.", "confused");
             }
-            if (reply.provisional) {
-                // His server is thinking. She says so now rather than going
-                // silent, and the real answer replaces the holding line when it
-                // lands - unless he has already moved on to a new turn.
-                speak(reply.text);
-                ui.postDelayed(() -> new Thread(() -> {
-                    BrainEngine.Reply late = model == null ? null : model.awaitPending(11000);
-                    ui.post(() -> {
-                        if (late == null || late.text == null || late.text.trim().isEmpty()) {
-                            if (model != null) android.util.Log.w("Nour",
-                                    "model failed: " + model.lastFailure()
-                                            + " / " + model.failureSentence());
-                            // A plain answer beats a second holding line.
-                            if (model != null && turn == turnToken) {
-                                BrainEngine.Reply plain = model.fallbackReply(heard);
-                                if (plain != null && plain.text != null) {
-                                    face.setFaceState(expressionFor(plain.expression));
-                                    speak(plain.text, plain.parts, styleFor(plain.expression));
-                                }
-                            }
-                            return;
-                        }
-                        if (turn != turnToken) return;      // he is already talking again
-                        face.setFaceState(expressionFor(late.expression));
-                        speak(late.text, late.parts, styleFor(late.expression));
-                    });
-                }, "nour-model-wait").start(), 250);
-                return;
-            }
             if (reply.reminderAt > 0) {
                 String id = "r" + System.currentTimeMillis();
                 ReminderStore.Reminder record = store.add(id, reply.reminderText, reply.text, reply.reminderAt);
@@ -409,10 +383,21 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                     showError("التذكير اتسجل، بس من غير إشعارات مش هتشوفه.");
                 }
             }
+            // When she did not understand, she says what she heard. That is the
+            // only way he can tell a deaf ear from a slow brain - and the only
+            // honest thing to say instead of a greeting.
+            if (model != null) {
+                android.util.Log.i("Nour", "brain route: " + model.lastRoute()
+                        + (model.lastFailure().isEmpty() ? "" : " | " + model.lastFailure()));
+            }
+            String spoken = reply.text;
+            if ("confused".equals(reply.expression) && !heard.isEmpty()) {
+                spoken = "سمعت «" + heard + "»، مش فاهمها. قول تاني.";
+            }
             // The face changes at the reply beat and holds through the spoken
             // response: the expression is tied to what he said, not to a drift.
             face.setFaceState(expressionFor(reply.expression));
-            speak(reply.text, reply.parts, styleFor(reply.expression));
+            speak(spoken, reply.parts, styleFor(reply.expression));
     }
 
     @Override

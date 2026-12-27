@@ -66,7 +66,10 @@ public class RulesBrain implements BrainEngine {
             return new Reply(line, sloganCount > 3 ? "content" : "happy");
         }
 
-        if (t.matches(".*(ازيك|عامله ايه|عامل ايه|اخبارك|اهلا|صباح الخير|مساء الخير).*")) {
+        // A greeting is only a greeting when that is all it is. "إزيك يا نور، عايز
+        // أعرف حاجة" is a question with a hello in front of it, and answering
+        // "أهلاً" to it is what made her feel like a stranger.
+        if (isGreetingOnly(t)) {
             String who = userName == null ? "" : " يا " + userName;
             return new Reply("أهلاً" + who + ".", "happy");
         }
@@ -128,7 +131,7 @@ public class RulesBrain implements BrainEngine {
         String project = Projects.line(t);
         if (project != null) return new Reply(project, "neutral");
 
-        return new Reply("مسمعتش كويس. قول تاني.", "confused");
+        return new Reply("مش فاهمك. قول تاني.", "confused");
     }
 
     /**
@@ -144,6 +147,21 @@ public class RulesBrain implements BrainEngine {
         int ladder = Persona.SLOGAN_REPEATS.length;
         if (sloganCount < ladder) return sloganCount;
         return ladder - 3 + (sloganCount % 3);
+    }
+
+    /**
+     * True when the whole utterance is a hello: short, and with nothing in it that
+     * asks for something. Anything longer falls through to a real answer.
+     */
+    static boolean isGreetingOnly(String t) {
+        if (!t.matches(".*(ازيك|عامله ايه|عامل ايه|اخبارك|اهلا|صباح الخير|مساء الخير|سلام).*")) {
+            return false;
+        }
+        if (t.matches(".*(عايز|عاوز|محتاج|قوليلي|قوللي|فين|امتي|ليه|ازاي|ايه|كام|ممكن|"
+                + "ساعدني|فكرني|نبهيني|افتحي|وريني|[?؟]).*")) {
+            return false;
+        }
+        return t.length() <= 24;
     }
 
     private static boolean isSlogan(String t) {

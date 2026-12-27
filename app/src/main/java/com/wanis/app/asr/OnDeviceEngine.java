@@ -33,6 +33,16 @@ import java.util.ArrayList;
 public class OnDeviceEngine implements SpeechEngine {
 
     private static final long RESTART_DELAY_MS = 250;
+    /**
+     * Endpointing, chosen rather than inherited. The defaults cut him off in the
+     * middle of a sentence on this phone, and the second number is what decides
+     * how long a pause counts as "finished".
+     */
+    private static final int COMPLETE_SILENCE_MS = 900;
+    private static final int POSSIBLY_COMPLETE_SILENCE_MS = 500;
+    private static final int MINIMUM_LENGTH_MS = 1000;
+    /** Below this the ear is guessing, and she should say what she heard. */
+    public static final float UNSURE_CONFIDENCE = 0.30f;
     /** Silence required after the voice ends before the mic opens again. */
     private static final long SETTLE_AFTER_SPEECH_MS = 500;
 
@@ -44,6 +54,8 @@ public class OnDeviceEngine implements SpeechEngine {
     private volatile boolean speaking;     // the app is talking: the mic is closed
     private boolean listening;             // a startListening() is in flight
     private boolean emitted;               // this session already gave its final
+    /** The best thing the partials produced, in case the final comes back empty. */
+    private String bestPartial;
     private Context context;
 
     private final Runnable restart = () -> {
@@ -82,6 +94,12 @@ public class OnDeviceEngine implements SpeechEngine {
 
             public void onPartialResults(Bundle partial) {
                 if (speaking || emitted) return;
+                ArrayList<String> texts = partial == null ? null
+                        : partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                if (texts != null && !texts.isEmpty()
+                        && (bestPartial == null || texts.get(0).length() > bestPartial.length())) {
+                    bestPartial = texts.get(0);
+                }
                 emit(partial, false);
             }
 
@@ -90,7 +108,17 @@ public class OnDeviceEngine implements SpeechEngine {
                 if (speaking) return;              // should not happen; belt and braces
                 if (emitted) { ui.postDelayed(restart, RESTART_DELAY_MS); return; }
                 emitted = true;                    // one session, one final, one reply
-                emit(results, true);
+                ArrayList<String> texts = results == null ? null
+                        : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                boolean empty = texts == null || texts.isEmpty()
+                        || texts.get(0) == null || texts.get(0).trim().isEmpty();
+                if (empty && bestPartial != null && listener != null) {
+                    // The partials heard something and the final did not: use what
+                    // there is, at zero confidence, instead of reporting a miss.
+                    listener.onFinal(new Result(bestPartial, languageTag, 0f, true));
+                } else {
+                    emit(results, true);
+                }
                 ui.postDelayed(restart, RESTART_DELAY_MS);
             }
 
@@ -119,8 +147,24 @@ public class OnDeviceEngine implements SpeechEngine {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
                 RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        // ar-EG, not ar: the Egyptian model is a different model on the phones
+        // that have one, and asking for "ar" lands on MSA.
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, languageTag);
+        intent.putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, false);
+        // The networked model is much better than the on-device one, and he has
+        // data. Never prefer offline.
+        intent.putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, false);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                COMPLETE_SILENCE_MS);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                POSSIBLY_COMPLETE_SILENCE_MS);
+        intent.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS,
+                MINIMUM_LENGTH_MS);
+        intent.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.getPackageName());
+        bestPartial = null;
         emitted = false;
         listening = true;
         try {
@@ -198,7 +242,7 @@ public class OnDeviceEngine implements SpeechEngine {
 
     @Override
     public String describe() {
-        return "على الجهاز: مجاني، من غير نت، وبيفهم مصري ضعيف.";
+        return "استماع أندرويد، لغة " + languageTag + ": مجاني، وبيفهم مصري على قد حاله.";
     }
 
     private static String describeError(int error) {

@@ -42,15 +42,17 @@ import java.util.concurrent.TimeoutException;
  */
 public final class ModelBrain implements BrainEngine {
 
-    /** How long the first word may wait before she says something herself. */
-    private static final long FIRST_WAIT_MS = 1200;
+    /**
+     * How long she waits in silence before answering from the rules. She never
+     * announces the wait: a companion that narrates its own slowness is worse
+     * than one that is simply slow.
+     */
+    private static final long SILENT_WAIT_MS = 7000;
     /** How long the whole answer may take before it is abandoned. */
     private static final long TOTAL_CAP_MS = 12_000;
     /** How much of the conversation travels with each turn. */
     private static final int HISTORY_TURNS = 8;
     private static final int MEMORY_FACTS = 12;
-
-    private static final String HOLDING = "استنيني شوية.";
 
     /** One place her answers can come from. Order is priority. */
     public static final class Provider {
@@ -87,6 +89,12 @@ public final class ModelBrain implements BrainEngine {
     /** The free tier's allowance; null when no keyless provider is configured. */
     private final KeylessQuota quota;
     private volatile String lastFailure = "";
+    /**
+     * Why this turn went where it went: "rules:ACTION", "model:free",
+     * "rules:timeout", "rules:quota". Read by the app for the log line, so the
+     * class itself stays free of Android and testable on a desk.
+     */
+    private volatile String lastRoute = "";
 
     public ModelBrain(String endpoint, String key, String model,
                       MemoryApi memory, RulesBrain fallback) {
@@ -134,6 +142,10 @@ public final class ModelBrain implements BrainEngine {
         return lastFailure;
     }
 
+    public String lastRoute() {
+        return lastRoute;
+    }
+
     /**
      * What the rules would have said. Used when the model was slow and then
      * failed: two holding lines are worse than a real answer, even a plain one.
@@ -149,23 +161,28 @@ public final class ModelBrain implements BrainEngine {
         if (said.isEmpty()) return fallback.reply(heard);
         // The router first: an action, a memory, the clock or the slogan is not a
         // model's job, and asking one would only make her slower and vaguer.
-        if (!Router.needsModel(RulesBrain.normalize(said))) {
+        Router.Kind kind = Router.classify(RulesBrain.normalize(said));
+        if (kind != Router.Kind.QUESTION) {
+            lastRoute = "rules:" + kind;
             return fallback.reply(heard);
         }
         if (!configured()) return fallback.reply(heard);
 
         inFlight = io.submit(() -> ask(said));
         try {
-            Reply reply = inFlight.get(FIRST_WAIT_MS, TimeUnit.MILLISECONDS);
+            Reply reply = inFlight.get(SILENT_WAIT_MS, TimeUnit.MILLISECONDS);
             if (reply != null) {
                 remember(said, reply.text);
+                lastRoute = "model:" + lastFailure;   // lastFailure names the provider that won
                 return reply;
             }
+            lastRoute = "rules:" + (lastFailure.isEmpty() ? "no-answer" : lastFailure);
             return fallback.reply(heard);
         } catch (TimeoutException slow) {
-            // Still thinking: say something now, and speak the real answer when
-            // it arrives. This is the only path that produces two utterances.
-            return new Reply(HOLDING, "neutral", true);
+            inFlight.cancel(true);
+            lastFailure = "timeout";
+            lastRoute = "rules:timeout";
+            return fallback.reply(heard);
         } catch (Throwable failed) {
             lastFailure = shortReason(failed);
             return fallback.reply(heard);
@@ -217,6 +234,7 @@ public final class ModelBrain implements BrainEngine {
             Reply reply = attempt(provider, heard, (int) Math.min(left, TOTAL_CAP_MS));
             if (reply != null) {
                 if (isKeyless(provider) && quota != null) quota.recordUse();
+                lastFailure = provider.name;      // which provider answered
                 return reply;
             }
             lastFailure = provider.name + ": " + lastFailure;
