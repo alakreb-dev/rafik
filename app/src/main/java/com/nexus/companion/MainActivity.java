@@ -202,8 +202,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     // ----------------------------------------------------------------- voice
 
     private void applyVoice(String tag) {
-        String[] parts = tag.split("-");
-        Locale locale = parts.length > 1 ? new Locale(parts[0], parts[1]) : new Locale(parts[0]);
+        Locale locale = Locale.forLanguageTag(tag);
         int result = tts.setLanguage(locale);
         if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
             showError("مفيش صوت عربي على الجهاز. الكلام هيظهر بس مش هتسمعه.");
@@ -249,6 +248,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     /** adb: am start -n com.nexus.rafik/com.nexus.companion.MainActivity --es state HEART */
     private void applyDebugStateFromIntent() {
+        if (!BuildConfig.DEBUG) return;   // a published hook any app could send; debug builds only
         String requested = getIntent() == null ? null : getIntent().getStringExtra("state");
         if (requested == null) return;
         try {
@@ -296,15 +296,24 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         else startService(intent);
     }
 
+    @SuppressWarnings("deprecation")   // the pre-R path is the only place the old flags are used
     private void goImmersive() {
-        View decor = getWindow().getDecorView();
-        decor.setSystemUiVisibility(
-                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
-                        | View.SYSTEM_UI_FLAG_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
-                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                        | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            android.view.WindowInsetsController controller = getWindow().getInsetsController();
+            if (controller != null) {
+                controller.hide(android.view.WindowInsets.Type.systemBars());
+                controller.setSystemBarsBehavior(
+                        android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
 

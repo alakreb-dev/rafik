@@ -79,6 +79,8 @@ public class FaceView extends View {
 
     private void init() {
         setBackgroundColor(Color.BLACK);
+        // setShadowLayer on shapes needs a software layer; the glow is the point.
+        setLayerType(LAYER_TYPE_SOFTWARE, null);
         paint.setColor(CYAN);
         paint.setStyle(Paint.Style.FILL);
     }

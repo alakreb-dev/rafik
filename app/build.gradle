@@ -10,13 +10,24 @@ android {
         applicationId "com.nexus.rafik"
         minSdk 26
         targetSdk 34
-        versionCode 5
-        versionName "0.3.0"
+        versionCode 6
+        versionName "0.3.1"
     }
 
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // Name the warnings instead of hiding them behind "some input files use a
+    // deprecated API": a deprecation in a first build means an API that goes away
+    // in the next Android version, and that is worth reading now.
+    tasks.withType(JavaCompile).configureEach {
+        options.compilerArgs << '-Xlint:deprecation' << '-Xlint:unchecked'
+    }
+
+    buildFeatures {
+        buildConfig true   // BuildConfig.DEBUG gates the debug-only state hook
     }
 
     buildTypes {

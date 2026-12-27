@@ -55,11 +55,11 @@ public class Brain {
             return new Reply("أنا رفيق. وش على الشاشة، بسمعك وأرد عليك.", "happy");
         }
         if (t.matches(".*(الساعه|الوقت).*")) {
-            String time = new SimpleDateFormat("h:mm a", new Locale("ar", "EG")).format(new Date());
+            String time = new SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG")).format(new Date());
             return new Reply("الساعة " + time + ".", "neutral");
         }
         if (t.matches(".*(التاريخ|النهارده كام).*")) {
-            String date = new SimpleDateFormat("EEEE d MMMM", new Locale("ar", "EG")).format(new Date());
+            String date = new SimpleDateFormat("EEEE d MMMM", Locale.forLanguageTag("ar-EG")).format(new Date());
             return new Reply("النهاردة " + date + ".", "neutral");
         }
         if (t.matches(".*(فكرني|ذكرني|نبهني).*")) {
@@ -103,7 +103,7 @@ public class Brain {
     }
 
     private String clock(long at) {
-        return "الساعة " + new SimpleDateFormat("h:mm a", new Locale("ar", "EG")).format(new Date(at)) + ".";
+        return "الساعة " + new SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG")).format(new Date(at)) + ".";
     }
 
     /** Normalise the Arabic that speech engines actually return. */
