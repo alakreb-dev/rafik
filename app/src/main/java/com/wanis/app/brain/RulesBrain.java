@@ -8,8 +8,12 @@ import java.util.regex.Pattern;
 
 /**
  * The brain, on the phone, offline. Rule based and deliberately narrow: it
- * answers what it actually knows and says so when it does not understand. No
- * network call, ever.
+ * answers what it actually knows and says so when it does not understand.
+ *
+ * The manner is the persona in {@link Persona}, ported from his own prompt and
+ * rewritten for a voice: one or two sentences, Egyptian, no markdown, no lists,
+ * no emoji, no assistant-speak, no invented facts, and no blaming him when the
+ * recogniser mishears. Nothing here goes to a network.
  */
 public class RulesBrain implements BrainEngine {
 
@@ -20,6 +24,7 @@ public class RulesBrain implements BrainEngine {
 
     private String userName;
 
+    @Override
     public Reply reply(String raw) {
         String t = normalize(raw);
         if (t.isEmpty()) return new Reply("مسمعتش. قول تاني.", "neutral");
@@ -35,8 +40,11 @@ public class RulesBrain implements BrainEngine {
                 return new Reply("تشرفنا يا " + userName + ". هفتكرها.", "happy");
             }
         }
-        if (t.matches(".*(اسمك ايه|انت مين).*")) {
-            return new Reply("أنا ونيس. وش على الشاشة، وبسمعك.", "happy");
+        if (t.matches(".*(مين عملك|مين اللي عاملك|مين طورك|مين صاحبك).*")) {
+            return new Reply("أنا بتاعك، انت اللي بتبنيني.", "heart");
+        }
+        if (t.matches(".*(اسمك ايه|انت مين|مين انت).*")) {
+            return new Reply(Persona.WHO, "happy");
         }
         if (t.matches(".*(الساعه|الوقت).*")) {
             String time = new SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG")).format(new Date());
@@ -53,8 +61,8 @@ public class RulesBrain implements BrainEngine {
             return new Reply("واحد بخيل دخل مطعم قال للجرسون: الحساب. "
                     + "الجرسون قاله: إنت لسه ما طلبتش. قاله: عشان كده بسأل.", "happy");
         }
-        if (t.matches(".*(بتعمل ايه|تعرف تعمل ايه).*")) {
-            return new Reply("بسمعك وبفكرك. مش بشوف، ومش بفتح تطبيقات.", "neutral");
+        if (t.matches(".*(بتعمل ايه|تعرف تعمل ايه|بتعرف تعمل ايه|امكانياتك).*")) {
+            return new Reply("بسمعك وبفكرك وبعرف الوقت. مش بشوف، ومفيش نت.", "neutral");
         }
         if (t.matches(".*(بحبك|حبيبي|انت شاطر).*")) {
             return new Reply("ده كلام كبير عليّا.", "heart");
@@ -65,7 +73,10 @@ public class RulesBrain implements BrainEngine {
         if (t.matches(".*(شكرا|تسلم).*")) return new Reply("العفو.", "happy");
         if (t.matches(".*(سلام|باي).*")) return new Reply("سلام. هسيب الشاشة منورة.", "neutral");
 
-        return new Reply("مش فاهمك. أعرف الوقت، أفكرك، وأقول نكتة.", "confused");
+        String project = Projects.line(t);
+        if (project != null) return new Reply(project, "neutral");
+
+        return new Reply("مسمعتش كويس. قول تاني.", "confused");
     }
 
     private Reply reminder(String t, String raw) {

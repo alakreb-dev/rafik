@@ -21,6 +21,7 @@ import android.widget.TextView;
 
 import com.wanis.app.asr.OnDeviceEngine;
 import com.wanis.app.asr.SpeechEngine;
+import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
 import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
@@ -66,6 +67,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private String lastSpokenKey = "";
     /** The utterance id we are waiting on; a stale id must not end the new one. */
     private String currentUtterance = null;
+    /** The interruption path while the voice plays; null when this phone has none. */
+    private BargeIn barge = null;
+    private boolean bargeUnavailable = false;
 
     private static final long DEDUPE_WINDOW_MS = 3000;
     /** Quiet time after the voice stops before a new turn can start. */
@@ -286,9 +290,19 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         }
     }
 
-    /** Punctuation is for reading, not for speaking. */
+    /**
+     * Punctuation is for reading, not for speaking - and so is markdown. The
+     * local brain never emits either, but a model-backed brain might, and a
+     * spoken reply must never contain a symbol that only makes sense on screen.
+     */
     private static String forSpeech(String text) {
-        return text.replace("؟", ".").replace("!", ".").replace("…", ".").replace("  ", " ").trim();
+        return text
+                .replace("؟", ".").replace("!", ".").replace("…", ".")
+                .replace("#", "").replace("*", "").replace("_", "")
+                .replace("`", "").replace(">", "").replace("•", "")
+                .replace("\n", " ")
+                .replaceAll("\\s+", " ")
+                .trim();
     }
 
     private void speak(String text) {
@@ -311,7 +325,48 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (started == TextToSpeech.ERROR) {
             android.util.Log.w("Wanees", "tts refused the utterance");
             finishSpeaking(id);
+            return;
         }
+        // The recogniser is closed; a raw, echo-cancelled stream listens for him
+        // talking over the voice. Tapping the face works either way.
+        startBargeIn();
+    }
+
+    /**
+     * Interruption while the voice plays. Uses its own AudioRecord with the
+     * platform echo canceller, because the recogniser cannot tell the speaker
+     * from him. If this phone has no canceller, the mic stays closed for the
+     * whole reply and the tap is the only way in - that is the fallback, not a
+     * failure.
+     */
+    private void startBargeIn() {
+        if (barge != null || bargeUnavailable) return;
+        if (!BargeIn.possible()) {
+            bargeUnavailable = true;
+            android.util.Log.i("Wanees", "no echo canceller: barge-in off, tap only");
+            return;
+        }
+        barge = new BargeIn(new BargeIn.Callback() {
+            @Override
+            public void onBargeIn() {
+                ui.post(MainActivity.this::stopSpeaking);
+            }
+
+            @Override
+            public void onUnavailable(String reason) {
+                bargeUnavailable = true;
+                android.util.Log.i("Wanees", "barge-in unavailable: " + reason);
+                ui.post(() -> barge = null);
+            }
+        });
+        barge.start();
+    }
+
+    private void stopBargeIn() {
+        if (barge == null) return;
+        BargeIn b = barge;
+        barge = null;
+        b.stop();
     }
 
     /** He tapped the face: stop mid-sentence, immediately, and go back to listening. */
@@ -326,6 +381,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (id != null && currentUtterance != null && !id.equals(currentUtterance)) return;
         currentUtterance = null;
         ui.post(() -> {
+            stopBargeIn();                     // release the microphone first
             speaking = false;
             if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setSpeaking(false);
             face.setMouth(0);
@@ -494,6 +550,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     @Override
     protected void onDestroy() {
+        stopBargeIn();
         if (engine != null) engine.stop();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         super.onDestroy();

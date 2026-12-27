@@ -10,8 +10,8 @@ android {
         applicationId "com.wanis.app"
         minSdk 26
         targetSdk 34
-        versionCode 7
-        versionName "0.4.0"
+        versionCode 8
+        versionName "0.5.0"
     }
 
     compileOptions {
@@ -73,12 +73,18 @@ tasks.register('checkProductName') {
             def files = root.isDirectory() ? fileTree(root).files : [root]
             files.each { f ->
                 if (!f.isFile()) return
-                def text = f.getText('UTF-8').toLowerCase()
-                banned.each { word -> if (text.contains(word)) offenders << f.name }
+                // A line may carry an explicit exception, and only a line: it is how the
+                // one place that legitimately names one of his own projects is allowed
+                // through. Everything else in the file still has to be clean.
+                f.eachLine { line ->
+                    if (line.contains('name-gate: ok')) return
+                    def lower = line.toLowerCase()
+                    banned.each { word -> if (lower.contains(word)) offenders << "${f.name}: ${line.trim()}" }
+                }
             }
         }
         if (!offenders.isEmpty()) {
-            throw new GradleException("Rafik must not carry another product's name. Found it in: "
+            throw new GradleException("The app must not carry another product's name. Found it in: "
                     + offenders.unique().sort().join(', '))
         }
     }
