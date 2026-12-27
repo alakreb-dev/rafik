@@ -12,6 +12,13 @@ android {
         targetSdk 34
         versionCode 15
         versionName "1.1.0"
+
+        ndk {
+            // arm64-v8a only. Every phone this build can run on is 64-bit, and the
+            // other three ABIs were 655 KB of native code for phones that will
+            // never install it.
+            abiFilters 'arm64-v8a'
+        }
     }
 
     compileOptions {
@@ -37,9 +44,11 @@ android {
             applicationIdSuffix ""
         }
         release {
-            minifyEnabled false
-            // Wired now, off now. Turning shrinking on later is one flag, not a
-            // scramble to work out which rules the app needed all along.
+            // Shrinking on: the wake-word engine alone carries okhttp and the
+            // Kotlin runtime for one reference, and this takes the APK from 3.5 MB
+            // to 1.6 MB. The rules live in app/proguard-rules.pro.
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // The release key belongs to the agent that owns the signing
             // pipeline; this build type is here so the switch is one line.
@@ -49,8 +58,11 @@ android {
 }
 
 dependencies {
-    // Nothing. Every class used here is platform API, and the build machine's
-    // offline cache has no AndroidX copy.
+    // The wake-word engine, pinned. Fetched from Maven Central on every resolve
+    // rather than vendored: the repo stays source, and Gradle checks the
+    // checksum. The AAR is cached in ~/.gradle/caches, so `gradle --offline`
+    // still builds once it has been resolved here once.
+    implementation 'ai.picovoice:porcupine-android:4.0.2'
 }
 
 // ---------------------------------------------------------------- the name gate
