@@ -1,5 +1,8 @@
 package com.wanis.app.brain;
 
+import com.wanis.app.memory.MemoryApi;
+import com.wanis.app.memory.MemoryBrain;
+
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -24,6 +27,15 @@ public class RulesBrain implements BrainEngine {
             Pattern.compile("بعد\\s+(\\d{1,2})\\s*(ساعه|ساعات|ساعتين)");
 
     private String userName;
+    private final MemoryBrain memory;
+
+    public RulesBrain() {
+        this(null);
+    }
+
+    public RulesBrain(MemoryApi store) {
+        this.memory = store == null ? null : new MemoryBrain(store);
+    }
 
     @Override
     public Reply reply(String raw) {
@@ -32,6 +44,12 @@ public class RulesBrain implements BrainEngine {
 
         // His opening line. The recogniser will mangle it, so this matches the
         // distinctive words and the shape of the sentence, not the exact string.
+        // Memory first: what he told her before outranks anything she would guess.
+        if (memory != null) {
+            Reply remembered = memory.handle(t, raw);
+            if (remembered != null) return remembered;
+        }
+
         if (isIntroPhrase(t)) {
             return new Reply(Persona.INTRO_FULL, "happy",
                     new String[]{Persona.INTRO_OPEN, Persona.INTRO_REST});

@@ -42,7 +42,10 @@ public class FaceView extends View {
     }
 
     private static final int CYAN = 0xFF3FE3FF;
-    private static final long SLEEP_AFTER_MS = 45000;
+    /** Backstop only: the app puts her to sleep on silence. This catches a stuck turn. */
+    private static final long SLEEP_AFTER_MS = 15000;
+    /** About 13 breaths a minute: slow enough to read as resting, not as frozen. */
+    private static final float BREATH_PERIOD_MS = 4600f;
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -156,6 +159,14 @@ public class FaceView extends View {
         float cx = w / 2f;
         float cy = w > h ? h * 0.46f : h * 0.44f;
         float s = Math.min(h / 390f, w / 620f);
+
+        // Breathing. A sleeping face that does not move reads as a screen that
+        // has stopped, which is the one thing she must never look like.
+        float breath = (float) Math.sin(2 * Math.PI * (now % (long) BREATH_PERIOD_MS) / BREATH_PERIOD_MS);
+        float sleepDepth = state == State.ASLEEP ? 1f : (state == State.WAKING ? 0.35f : 0f);
+        if (sleepDepth > 0f) {
+            cy += breath * 3.4f * s * sleepDepth;
+        }
 
         // his eyes are large relative to the screen: keep them large
         float gap = 132 * s;

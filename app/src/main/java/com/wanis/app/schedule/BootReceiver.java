@@ -19,6 +19,23 @@ public class BootReceiver extends BroadcastReceiver {
             // clears them the same way.
             QueuedActionReceiver.rescheduleAll(context);
             new AlarmScheduler(context).rescheduleAll();
+            // The wake word is the same deal: a reboot takes the microphone away,
+            // and it only comes back if he had switched it on.
+            if (new com.wanis.app.wake.WakePrefs(context).enabled()) {
+                try {
+                    android.content.Intent wake = new android.content.Intent(context,
+                            com.wanis.app.wake.WakeService.class)
+                            .setAction(com.wanis.app.wake.WakeService.ACTION_START);
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                        context.startForegroundService(wake);
+                    } else {
+                        context.startService(wake);
+                    }
+                } catch (Throwable ignored) {
+                    // MIUI blocks background starts until Autostart is on; the
+                    // switch still works when the app is opened.
+                }
+            }
         }
     }
 }

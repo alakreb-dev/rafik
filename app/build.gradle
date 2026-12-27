@@ -10,8 +10,8 @@ android {
         applicationId "com.wanis.app"
         minSdk 26
         targetSdk 34
-        versionCode 14
-        versionName "1.0.1"
+        versionCode 15
+        versionName "1.1.0"
     }
 
     compileOptions {
@@ -38,6 +38,9 @@ android {
         }
         release {
             minifyEnabled false
+            // Wired now, off now. Turning shrinking on later is one flag, not a
+            // scramble to work out which rules the app needed all along.
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             // The release key belongs to the agent that owns the signing
             // pipeline; this build type is here so the switch is one line.
         }

@@ -23,7 +23,7 @@ cd "$here"
 old_pkg='com.nexus.companion'
 new_pkg='com.wanis.app'
 old_name='الرفيق'
-new_name='ونيس'
+new_name='نور'
 
 # 1. the Java package
 if [ -d "app/src/main/java/com/nexus/companion" ]; then

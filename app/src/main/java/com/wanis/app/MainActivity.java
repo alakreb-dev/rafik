@@ -24,10 +24,13 @@ import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
 import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
+import com.wanis.app.memory.MemoryStore;
 import com.wanis.app.permissions.Permissions;
 import com.wanis.app.schedule.ReminderScheduler;
 import com.wanis.app.schedule.ReminderStore;
 import com.wanis.app.voice.Speech;
+import com.wanis.app.wake.WakePrefs;
+import com.wanis.app.wake.WakeService;
 
 import java.util.List;
 import java.util.Locale;
@@ -53,7 +56,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private TextView errorLayer;
     private Speech speech;
     private SpeechEngine engine;
-    private final BrainEngine brain = new RulesBrain();
+    /** Rules now, a model later: both behind the same interface, both with memory. */
+    private BrainEngine brain;
+    private MemoryStore memories;
     private ReminderStore store;
     private ReminderScheduler scheduler;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -72,6 +77,16 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private BargeIn barge = null;
     private boolean bargeUnavailable = false;
     private boolean toldNoArabicVoice = false;
+    /** The wake word's switch and its one-time key; null only before onCreate finishes. */
+    private WakePrefs wakePrefs;
+    /**
+     * Asleep is the default: eyes closed, microphone held by the wake detector and
+     * nothing else. She only wakes to her name, to a tap, or to something she was
+     * told to do at a time - and she never speaks unprompted.
+     */
+    private boolean asleep = false;
+    private static final long SLEEP_AFTER_SILENCE_MS = 15000;
+    private final Runnable sleepRunnable = this::goToSleep;
 
     private static final long DEDUPE_WINDOW_MS = 3000;
     /** Quiet time after the voice stops before a new turn can start. */
@@ -84,6 +99,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
 
+        memories = new MemoryStore(this);
+        brain = new RulesBrain(memories);
         store = new ReminderStore(this);
         scheduler = new ReminderScheduler(this);
         scheduler.ensureChannel();
@@ -98,6 +115,13 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         applyDebugStateFromIntent();
         reportMissed();
         startListeningService();
+
+        // The wake word is off until he turns it on: a microphone that is always
+        // open is his decision, not a default.
+        wakePrefs = new WakePrefs(this);
+        applyWakeKeyFromIntent();
+        addWakeToggle(root);
+        if (wakePrefs.enabled()) startWakeService();
 
         speech = new Speech(this, new Speech.Listener() {
             @Override
@@ -141,10 +165,20 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
         // Tapping the face is the one interruption that cannot misfire: it is
         // his finger, not a guess about what the microphone heard.
-        face.setOnClickListener(v -> stopSpeaking());
+        face.setOnClickListener(v -> {
+            // A tap is the one wake that cannot misfire: it is his finger.
+            if (asleep) wakeUp(); else stopSpeaking();
+        });
 
         askEverything();
-        face.setFaceState(FaceView.State.LISTENING);
+        if (getIntent() != null && getIntent().getBooleanExtra("woken", false)) {
+            getIntent().removeExtra("woken");
+            face.setFaceState(FaceView.State.ASLEEP);
+            asleep = true;
+            wakeUp();
+        } else {
+            settleToSleep();
+        }
     }
 
     // ------------------------------------------------------------ permissions
@@ -236,6 +270,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     @Override
     public void onPartial(SpeechEngine.Result result) {
         if (busy) return;
+        resetSleepTimer();
         ui.post(() -> face.setFaceState(FaceView.State.THINKING));
     }
 
@@ -243,6 +278,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     public void onFinal(SpeechEngine.Result result) {
         final String heard = result.text == null ? "" : result.text.trim();
         if (heard.isEmpty()) return;
+        resetSleepTimer();
         // What the recogniser actually returned. The only way to tune the opening
         // phrase against a recogniser with no Egyptian model: logcat, never screen.
         android.util.Log.i("Nour", "heard: " + heard);
@@ -285,6 +321,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             if (reply.reminderAt > 0) {
                 String id = "r" + System.currentTimeMillis();
                 ReminderStore.Reminder record = store.add(id, reply.reminderText, reply.text, reply.reminderAt);
+                // What he asked her to remember is part of what she remembers.
+                memories.remember("reminder:" + id, reply.reminderText == null
+                        ? reply.text : reply.reminderText, heard);
                 ReminderScheduler.Result scheduled = scheduler.schedule(record);
                 if (scheduled == ReminderScheduler.Result.NEEDS_EXACT_ALARM_PERMISSION) {
                     showError("هفضل فاكرة التذكير، بس من غير إذن المنبهات ممكن يتأخر. "
@@ -380,6 +419,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             // The turn stays locked through the settle window, so the speaker's
             // tail cannot start a new one.
             ui.postDelayed(this::finishTurn, SETTLE_AFTER_SPEECH_MS);
+            resetSleepTimer();
         });
     }
 
@@ -518,6 +558,163 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         ui.postDelayed(() -> showError(sb.toString()), 800);
     }
 
+    // ------------------------------------------------------------------ sleep
+
+    /**
+     * Asleep is the default state, inside the app and outside it. Asleep means the
+     * eyes are closed, the face breathes, the recogniser is stopped, and the only
+     * thing holding the microphone is the wake detector.
+     */
+    private void goToSleep() {
+        ui.removeCallbacks(sleepRunnable);
+        if (asleep) return;
+        asleep = true;
+        busy = false;
+        if (speaking) speech.stop();
+        if (engine != null) {
+            engine.stop();
+            engine = null;
+        }
+        face.setFaceState(FaceView.State.ASLEEP);
+        resumeDetector();
+    }
+
+    /** Name heard, or a tap: wake, say one word, then listen. */
+    private void wakeUp() {
+        ui.removeCallbacks(sleepRunnable);
+        boolean wasAsleep = asleep;
+        asleep = false;
+        pauseDetector();          // the recogniser is about to want the microphone
+        face.setFaceState(FaceView.State.WAKING);
+        beginHearing();
+        if (wasAsleep) speech.speak("نعم؟");
+        resetSleepTimer();
+    }
+
+    /**
+     * Silence puts her back to sleep, so she never stands awake waiting for
+     * someone who walked away. Only when the wake word can actually bring her
+     * back: otherwise sleeping would be a dead screen.
+     */
+    private void resetSleepTimer() {
+        ui.removeCallbacks(sleepRunnable);
+        if (asleep || !detectorUsable()) return;
+        ui.postDelayed(sleepRunnable, SLEEP_AFTER_SILENCE_MS);
+    }
+
+    private void settleToSleep() {
+        if (detectorUsable()) {
+            face.setFaceState(FaceView.State.ASLEEP);
+            asleep = true;
+            resumeDetector();
+        } else {
+            // No wake word yet (no key, or switched off): sleeping would leave him
+            // with a face that cannot hear him. So she stays awake and listens,
+            // and the switch in the corner says why.
+            face.setFaceState(FaceView.State.LISTENING);
+            asleep = false;
+            if (Permissions.granted(this, Permissions.RECORD_AUDIO)) beginHearing();
+        }
+    }
+
+    private boolean detectorUsable() {
+        return wakePrefs != null && wakePrefs.enabled() && wakePrefs.hasAccessKey();
+    }
+
+    private void pauseDetector() {
+        if (wakePrefs == null || !wakePrefs.enabled()) return;
+        try {
+            startService(new Intent(this, WakeService.class).setAction(WakeService.ACTION_PAUSE));
+        } catch (Throwable ignored) {
+            // The detector stops itself when the phrase fires; nothing is lost.
+        }
+    }
+
+    private void resumeDetector() {
+        if (!detectorUsable()) return;
+        try {
+            startService(new Intent(this, WakeService.class).setAction(WakeService.ACTION_RESUME));
+        } catch (Throwable ignored) {
+            // MIUI can refuse a background service start; the service's own
+            // timeout brings the detector back.
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        if (intent != null && intent.getBooleanExtra("woken", false)) {
+            intent.removeExtra("woken");
+            wakeUp();
+        }
+    }
+
+    // ------------------------------------------------------------- wake word
+
+    /**
+     * One small switch in the corner, because turning an always-on microphone on
+     * has to be a visible act with a visible state. Amber means she is waiting
+     * for her name; grey means the microphone is closed.
+     */
+    private void addWakeToggle(ViewGroup root) {
+        final TextView toggle = new TextView(this);
+        toggle.setText("🎙");
+        toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setPadding(24, 16, 24, 16);
+        paintWakeToggle(toggle, wakePrefs.enabled());
+        toggle.setOnClickListener(v -> {
+            boolean on = !wakePrefs.enabled();
+            wakePrefs.setEnabled(on);
+            paintWakeToggle(toggle, on);
+            if (on) startWakeService(); else stopWakeService();
+            if (on && !wakePrefs.hasAccessKey()) {
+                showError("كلمة التنبيه محتاجة مفتاح Picovoice مرة واحدة. "
+                        + "هجيبه وأكتبه، وبعدها هتشتغل لوحدها.");
+            }
+        });
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.END);
+        params.setMargins(0, 0, 24, 12);
+        root.addView(toggle, params);
+    }
+
+    private void paintWakeToggle(TextView toggle, boolean on) {
+        toggle.setTextColor(on ? 0xFFFFC15E : 0x66FFFFFF);
+        toggle.setAlpha(on ? 1f : 0.55f);
+    }
+
+    /**
+     * The key is typed once, or pushed from a computer with
+     * `adb shell am start ... --es wakeKey ...`. It is stored in private
+     * preferences and never printed, logged or shown again.
+     */
+    private void applyWakeKeyFromIntent() {
+        Intent intent = getIntent();
+        String key = intent == null ? null : intent.getStringExtra("wakeKey");
+        if (key == null || key.trim().isEmpty()) return;
+        wakePrefs.setAccessKey(key.trim());
+        intent.removeExtra("wakeKey");
+        showError("مفتاح كلمة التنبيه اتسجل على الموبايل. مش هيظهر تاني.");
+    }
+
+    private void startWakeService() {
+        Intent intent = new Intent(this, WakeService.class).setAction(WakeService.ACTION_START);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) startForegroundService(intent);
+        else startService(intent);
+    }
+
+    private void stopWakeService() {
+        Intent intent = new Intent(this, WakeService.class).setAction(WakeService.ACTION_STOP);
+        try {
+            startService(intent);
+        } catch (Throwable ignored) {
+            wakePrefs.setEnabled(false);
+        }
+    }
+
     private void startListeningService() {
         Intent intent = new Intent(this, ListeningService.class)
                 .setAction(ListeningService.ACTION_START);
@@ -579,10 +776,22 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        // Awake on screen: the recogniser owns the microphone. Asleep on screen:
+        // the detector does. Never two owners.
+        if (asleep) resumeDetector(); else { pauseDetector(); resetSleepTimer(); }
+    }
+
+    @Override
     protected void onPause() {
         // Leaving the screen stops the voice; the turn unlocks so coming back
         // does not leave it permanently deaf.
         if (speaking) stopSpeaking();
+        // Leaving the screen puts her to sleep, which hands the microphone back
+        // to the wake detector in one move rather than leaving a recogniser
+        // running in the background.
+        if (!asleep) goToSleep();
         super.onPause();
     }
 
