@@ -24,6 +24,7 @@ import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
 import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
+import com.wanis.app.permissions.Permissions;
 import com.wanis.app.schedule.ReminderScheduler;
 import com.wanis.app.schedule.ReminderStore;
 import com.wanis.app.voice.Speech;
@@ -76,8 +77,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /** Quiet time after the voice stops before a new turn can start. */
     private static final long SETTLE_AFTER_SPEECH_MS = 500;
 
-    private static final int REQ_MIC = 41;
-    private static final int REQ_NOTIF = 42;
+    /** One code for the whole batch, and for anything asked later. */
+    private static final int REQ_PERMISSIONS = 41;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -142,45 +143,75 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         // his finger, not a guess about what the microphone heard.
         face.setOnClickListener(v -> stopSpeaking());
 
-        askInOrder();
+        askEverything();
         face.setFaceState(FaceView.State.LISTENING);
     }
 
     // ------------------------------------------------------------ permissions
 
-    private void askInOrder() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !scheduler.canScheduleExact()) {
-            dialog("التذكير في وقته",
-                    "محتاجة إذن \"المنبهات والتذكيرات\" عشان التذكير يجي في وقته وانا مقفولة.",
-                    "افتح الإعدادات", () -> {
-                        Intent i = scheduler.exactAlarmSettingsIntent();
-                        if (i != null) startActivity(i);
-                    }, "بعدين", this::askNotifications);
-            return;
+    /**
+     * The permission wall: everything asked once, at first launch, in one pass.
+     *
+     * The face is already drawn and the app already works behind this - a
+     * dismissal can only remove a feature, never block the app. Every branch has a
+     * way forward, so the sequence cannot deadlock however he answers.
+     */
+    private void askEverything() {
+        List<String> askable = new java.util.ArrayList<>();
+        if (!Permissions.granted(this, Permissions.RECORD_AUDIO)
+                && Permissions.shouldAsk(this, Permissions.RECORD_AUDIO)) {
+            askable.add(Permissions.RECORD_AUDIO);
         }
-        askNotifications();
-    }
-
-    private void askNotifications() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            dialog("الإشعارات",
-                    "من غير الإشعارات التذكير هيحصل ومش هتشوفه.",
-                    "تمام", () -> requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF),
-                    "لا", this::askMic);
+                && !Permissions.granted(this, Permissions.POST_NOTIFICATIONS)
+                && Permissions.shouldAsk(this, Permissions.POST_NOTIFICATIONS)) {
+            askable.add(Permissions.POST_NOTIFICATIONS);
+        }
+        if (!askable.isEmpty()) {
+            // One call: the system queues them and shows them in sequence.
+            requestPermissions(askable.toArray(new String[0]), REQ_PERMISSIONS);
             return;
         }
-        askMic();
+        askSpecialAccess();
     }
 
-    private void askMic() {
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            dialog("المايك", "عشان أسمعك. من غيره مفيش كلام.",
-                    "تمام", () -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_MIC),
-                    "لا", () -> showError("من غير المايك مش هسمعك. تقدر تفتحه من إعدادات التطبيق."));
+    /** The ones that cannot be part of a runtime batch: each has its own screen. */
+    private void askSpecialAccess() {
+        if (Permissions.shouldAsk(this, Permissions.EXACT_ALARM)) {
+            askFor(Permissions.EXACT_ALARM, this::askSpecialAccess);
             return;
         }
-        beginHearing();
+        if (Permissions.shouldAsk(this, Permissions.FULL_SCREEN_INTENT)) {
+            askFor(Permissions.FULL_SCREEN_INTENT, this::askSpecialAccess);
+            return;
+        }
+        if (Permissions.shouldAsk(this, Permissions.WRITE_SETTINGS)) {
+            askFor(Permissions.WRITE_SETTINGS, this::askSpecialAccess);
+            return;
+        }
+        startHearingIfAllowed();
+    }
+
+    /** Says what the permission is for, then offers it - or moves on if he says no. */
+    private void askFor(String permission, Runnable next) {
+        dialog("إذن " + Permissions.name(permission),
+                Permissions.blockedSentence(this, permission),
+                "افتح", () -> {
+                    Permissions.open(this, permission, REQ_PERMISSIONS);
+                    ui.postDelayed(next, 600);
+                },
+                "بعدين", () -> {
+                    Permissions.noteRefusal(this, permission);
+                    next.run();
+                });
+    }
+
+    private void startHearingIfAllowed() {
+        if (Permissions.granted(this, Permissions.RECORD_AUDIO)) {
+            beginHearing();
+        } else {
+            showError("من غير المايك مش هسمعك. تقدر تفتحه من إعدادات التطبيق.");
+        }
     }
 
     private void beginHearing() {
@@ -234,6 +265,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             if (acted != null) {
                 face.setFaceState(expressionFor(acted.expression));
                 speak(acted.spoken);
+                if (acted.permission != null) offerPermission(acted.permission);
                 return;
             }
             BrainEngine.Reply reply;
@@ -322,6 +354,12 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private void finishTurn() {
         busy = false;
+    }
+
+    /** She said what is blocked; this offers it once, unless he has said no twice. */
+    private void offerPermission(String permission) {
+        if (Permissions.granted(this, permission) || !Permissions.shouldAsk(this, permission)) return;
+        ui.postDelayed(() -> askFor(permission, () -> { }), 900);
     }
 
     /**
@@ -498,11 +536,15 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
-        if (requestCode == REQ_NOTIF) askMic();
-        if (requestCode == REQ_MIC) {
-            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) beginHearing();
-            else showError("من غير المايك مش هسمعك.");
+        if (requestCode != REQ_PERMISSIONS) return;
+        for (int i = 0; i < permissions.length && i < results.length; i++) {
+            if (results[i] == PackageManager.PERMISSION_GRANTED) {
+                Permissions.noteGranted(this, permissions[i]);
+            } else {
+                Permissions.noteRefusal(this, permissions[i]);
+            }
         }
+        askSpecialAccess();
     }
 
     @Override

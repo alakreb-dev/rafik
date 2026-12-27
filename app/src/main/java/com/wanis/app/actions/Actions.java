@@ -3,7 +3,11 @@ package com.wanis.app.actions;
 import android.app.Activity;
 import android.view.KeyEvent;
 
+import com.wanis.app.alarm.AlarmMath;
 import com.wanis.app.brain.RulesBrain;
+import com.wanis.app.permissions.Permissions;
+import com.wanis.app.schedule.AlarmScheduler;
+import com.wanis.app.schedule.AlarmStore;
 import com.wanis.app.schedule.QueuedActionReceiver;
 
 
@@ -24,10 +28,17 @@ public final class Actions {
     public static final class Outcome {
         public final String spoken;
         public final String expression;
+        /** Set when the action was blocked by a permission he has not given. */
+        public final String permission;
 
         Outcome(String spoken, String expression) {
+            this(spoken, expression, null);
+        }
+
+        Outcome(String spoken, String expression, String permission) {
             this.spoken = spoken;
             this.expression = expression;
+            this.permission = permission;
         }
     }
 
@@ -49,17 +60,44 @@ public final class Actions {
         Outcome queued = queued(activity, t);
         if (queued != null) return queued;
 
+        // What is set, and cancelling it, come before creating anything.
+        if (has(t, "المنبهات اللي عندي", "عندي منبه", "المنبهات اللي مظبوطه", "ايه المنبهات")) {
+            return new Outcome(listAlarms(activity), "neutral");
+        }
+        if (has(t, "الغي المنبه", "قفل المنبه", "الغي المنبهات", "قفل المنبهات")) {
+            AlarmStore store = new AlarmStore(activity);
+            int count = 0;
+            for (AlarmStore.Alarm a : store.all()) {
+                new AlarmScheduler(activity).cancel(a.id);
+                count++;
+            }
+            return new Outcome(count == 0 ? "مفيش منبهات مظبوطة." : "قفلت " + count + " منبه.", "neutral");
+        }
+
         if (has(t, "منبه", "الارم", "صحيني", "نبهني الساعه")) {
             int[] at = clock(t);
-            if (at != null) {
+            if (at == null) return new Outcome("الساعة كام؟ قولي: صحيني 7 الصبح.", "neutral");
+            // The clock app is the secondary option, only when he asks for it.
+            if (has(t, "في الساعه", "في تطبيق الساعه", "في ساعة الموبايل")) {
                 return new Outcome(DeviceActions.alarm(activity, at[0], at[1]), "happy");
             }
+            String said = setAlarm(activity, at[0], at[1], has(t, "كل يوم", "يوميا"));
+            if (said == null) {
+                return new Outcome(Permissions.blockedSentence(activity, Permissions.EXACT_ALARM),
+                        "neutral", Permissions.EXACT_ALARM);
+            }
+            return new Outcome(said, "happy");
         }
 
         if (has(t, "مؤقت", "موقت", "تايمر", "عد لي", "عدلى")) {
             int seconds = seconds(t);
-            if (seconds > 0) return new Outcome(DeviceActions.timer(activity, seconds), "happy");
-            return new Outcome("قد إيه؟ قول: مؤقت عشر دقايق.", "neutral");
+            if (seconds <= 0) return new Outcome("قد إيه؟ قولي: مؤقت 10 دقايق.", "neutral");
+            String said = startTimer(activity, seconds);
+            if (said == null) {
+                return new Outcome(Permissions.blockedSentence(activity, Permissions.EXACT_ALARM),
+                        "neutral", Permissions.EXACT_ALARM);
+            }
+            return new Outcome(said, "happy");
         }
 
         if (has(t, "شغل الموسيقي", "شغل الاغاني", "شغل الاغنيه", "كمل الموسيقي", "شغل مزيكا")) {
@@ -95,7 +133,13 @@ public final class Actions {
         }
         if (has(t, "السطوع", "النور", "اضاءه الشاشه")) {
             int percent = brightness(t);
-            if (percent > 0) return new Outcome(DeviceActions.brightness(activity, percent), "neutral");
+            if (percent > 0) {
+                String said = DeviceActions.brightness(activity, percent);
+                boolean blocked = said != null && said.startsWith("محتاجة إذن");
+                return blocked
+                        ? new Outcome(said, "neutral", Permissions.WRITE_SETTINGS)
+                        : new Outcome(said, "neutral");
+            }
             return new Outcome("قولي النسبة: السطوع ٤٠.", "neutral");
         }
 
@@ -127,6 +171,62 @@ public final class Actions {
             return new Outcome("مش لاقية تطبيق اسمه " + open + ".", "confused");
         }
         return null;
+    }
+
+
+    // ------------------------------------------------------- our own alarms
+
+    /** An alarm we own: exact, ours to verify, ours to list back to him. */
+    private static String setAlarm(Activity activity, int hour, int minute, boolean daily) {
+        long at = AlarmMath.nextOccurrence(hour, minute, System.currentTimeMillis());
+        AlarmStore store = new AlarmStore(activity);
+        AlarmStore.Alarm alarm = store.add(at, hour, minute, daily,
+                AlarmStore.KIND_ALARM, daily ? "كل يوم" : null);
+        AlarmScheduler.Result result = new AlarmScheduler(activity).schedule(alarm);
+        if (result == AlarmScheduler.Result.SCHEDULED) {
+            return "ظبطت منبه " + AlarmMath.speak(hour, minute) + (daily ? " كل يوم." : ".");
+        }
+        store.remove(alarm.id);
+        if (result == AlarmScheduler.Result.NEEDS_EXACT_ALARM_PERMISSION) {
+            return null;   // the caller turns this into a sentence plus an offer
+        }
+        return "مقدرتش أظبط المنبه.";
+    }
+
+    private static String startTimer(Activity activity, int seconds) {
+        long at = System.currentTimeMillis() + seconds * 1000L;
+        AlarmStore store = new AlarmStore(activity);
+        AlarmStore.Alarm timer = store.add(at, 0, 0, false, AlarmStore.KIND_TIMER, null);
+        AlarmScheduler.Result result = new AlarmScheduler(activity).schedule(timer);
+        if (result == AlarmScheduler.Result.SCHEDULED) {
+            return "المؤقت شغال، " + AlarmMath.duration(seconds) + " من دلوقتي.";
+        }
+        store.remove(timer.id);
+        if (result == AlarmScheduler.Result.NEEDS_EXACT_ALARM_PERMISSION) {
+            return null;   // the caller offers the permission
+        }
+        return "مقدرتش أشغل المؤقت.";
+    }
+
+    /** Reading them back is the point of owning them. */
+    private static String listAlarms(Activity activity) {
+        java.util.List<AlarmStore.Alarm> all = new AlarmStore(activity).all();
+        if (all.isEmpty()) return "مفيش منبهات مظبوطة.";
+        StringBuilder sb = new StringBuilder();
+        int shown = 0;
+        for (AlarmStore.Alarm a : all) {
+            if (shown == 3) break;
+            if (shown > 0) sb.append("، و");
+            if (AlarmStore.KIND_TIMER.equals(a.kind)) {
+                sb.append("مؤقت");
+            } else {
+                sb.append("منبه ").append(AlarmMath.speak(a.hour, a.minute));
+                if (a.daily) sb.append(" كل يوم");
+            }
+            shown++;
+        }
+        sb.append(".");
+        return sb.toString();
     }
 
     // ------------------------------------------------------------ scheduled

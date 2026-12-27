@@ -16,6 +16,7 @@ public class ExactAlarmPermissionReceiver extends BroadcastReceiver {
                 .equals(intent.getAction())) {
             new ReminderScheduler(context).rescheduleAll();
             QueuedActionReceiver.rescheduleAll(context);
+            new AlarmScheduler(context).rescheduleAll();
         }
     }
 }

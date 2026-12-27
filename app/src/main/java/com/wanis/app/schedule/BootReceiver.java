@@ -18,6 +18,7 @@ public class BootReceiver extends BroadcastReceiver {
             // Queued actions ("ابعت رسالة الساعة 7") are alarms too, and a reboot
             // clears them the same way.
             QueuedActionReceiver.rescheduleAll(context);
+            new AlarmScheduler(context).rescheduleAll();
         }
     }
 }

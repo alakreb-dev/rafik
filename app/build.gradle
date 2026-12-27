@@ -10,8 +10,8 @@ android {
         applicationId "com.wanis.app"
         minSdk 26
         targetSdk 34
-        versionCode 11
-        versionName "0.8.0"
+        versionCode 12
+        versionName "0.9.0"
     }
 
     compileOptions {
@@ -131,6 +131,7 @@ tasks.register('checkPermissionsUsed') {
         'android.permission.READ_MEDIA_AUDIO'             : 'MediaStore',
         'android.permission.WRITE_SETTINGS'               : 'ACTION_MANAGE_WRITE_SETTINGS',
         'android.permission.ACCESS_NOTIFICATION_POLICY'   : 'setInterruptionFilter',
+        'android.permission.USE_FULL_SCREEN_INTENT'        : 'setFullScreenIntent',
     ]
     def manifest = file('src/main/AndroidManifest.xml')
     def java = fileTree('src/main/java').files.findAll { it.name.endsWith('.java') }
@@ -145,6 +146,31 @@ tasks.register('checkPermissionsUsed') {
             def marker = markers[perm]
             if (marker == null) problems << "${perm} has no marker in app/build.gradle - say which code uses it"
             else if (!(code =~ marker)) problems << "${perm} is declared but nothing matches ${marker}"
+        }
+        // The other direction, which is the one that bites silently: code that uses an API
+        // whose permission is not declared throws on his phone, not here. Only APIs that
+        // genuinely require the permission are listed - an intent that opens another app's
+        // screen (the camera, the picker) needs nothing from us and must not appear here.
+        def required = [
+            'android.permission.VIBRATE'                : 'enableVibration|Vibrator',
+            'android.permission.WRITE_SETTINGS'         : 'Settings\\.System\\.putInt',
+            'android.permission.USE_FULL_SCREEN_INTENT' : 'setFullScreenIntent',
+            'android.permission.SCHEDULE_EXACT_ALARM'   : 'setExact|setAlarmClock',
+            'android.permission.POST_NOTIFICATIONS'     : 'NotificationChannel',
+            'android.permission.RECORD_AUDIO'           : 'SpeechRecognizer|AudioRecord',
+            'android.permission.CAMERA'                 : 'setTorchMode|CameraDevice',
+            'android.permission.SEND_SMS'               : 'SmsManager',
+            'android.permission.CALL_PHONE'             : 'ACTION_CALL',
+            'android.permission.READ_CONTACTS'          : 'ContactsContract',
+            'android.permission.MODIFY_AUDIO_SETTINGS'  : 'AudioManager',
+            'android.permission.INTERNET'               : 'new Socket|Socket\\(',
+            'android.permission.ACCESS_NETWORK_STATE'   : 'ConnectivityManager',
+            'android.permission.FOREGROUND_SERVICE'     : 'startForeground',
+        ]
+        required.each { perm, marker ->
+            if (!declared.contains(perm) && (code =~ marker)) {
+                problems << "${perm} is used (${marker}) but not declared in the manifest"
+            }
         }
         if (!problems.isEmpty()) {
             throw new GradleException("Permissions must earn their place:\n - " + problems.join("\n - "))
