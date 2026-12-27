@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import com.nexus.companion.R;
 
 /**
  * Fires when the system delivers a reminder: app closed, phone in his pocket,
@@ -38,7 +39,7 @@ public class ReminderReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Notification notification = new Notification.Builder(context, ReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_popup_reminder)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("فاكرك")
                 .setContentText(reminder.text)
                 .setStyle(new Notification.BigTextStyle()

@@ -48,7 +48,7 @@ public class ListeningService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Notification notification = new Notification.Builder(this, ReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("الرفيق بيسمعك")
                 .setContentText("المايك مفتوح طول ما هو شغال — دوس تقفله")
                 .setOngoing(true)
