@@ -2,6 +2,7 @@ package com.wanis.app.asr;
 
 import android.content.Context;
 import android.content.Intent;
+import android.media.AudioManager;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -77,6 +78,20 @@ public class OnDeviceEngine implements SpeechEngine {
 
     private final Runnable startRunnable = this::requestStart;
 
+    /**
+     * Android plays its own start and stop tone for the recogniser - the click he
+     * hears every time the microphone opens. It is not ours and there is no API to
+     * turn it off, so the streams it rides on are muted for exactly the window
+     * between asking to listen and the engine being ready, then restored. The
+     * original state is remembered, so a phone that was already muted stays muted
+     * and a phone that was not is never left silent.
+     */
+    private AudioManager audio;
+    private boolean systemMuted;
+    private boolean musicMuted;
+    private boolean systemWasMuted;
+    private boolean musicWasMuted;
+
     // ------------------------------------------------------------------ public
 
     @Override
@@ -98,6 +113,7 @@ public class OnDeviceEngine implements SpeechEngine {
         ui.removeCallbacks(startRunnable);
         sessionLive = false;
         phase = Phase.IDLE;
+        restoreTones();
         if (recognizer != null) {
             try {
                 recognizer.cancel();
@@ -143,6 +159,7 @@ public class OnDeviceEngine implements SpeechEngine {
         if (value) {
             ui.removeCallbacks(startRunnable);
             phase = Phase.SPEAKING;
+            restoreTones();              // she is about to talk: never muted
             endSession();
         } else {
             phase = Phase.WAITING;
@@ -210,12 +227,61 @@ public class OnDeviceEngine implements SpeechEngine {
         emitted = false;
         sessionLive = true;
         phase = Phase.LISTENING;
+        silenceTones();
         try {
             recognizer.startListening(intent);
         } catch (RuntimeException refused) {
             sessionLive = false;
             lastSessionEndedAt = System.currentTimeMillis();
+            restoreTones();
             backOff();
+        }
+    }
+
+    /** Mute the tone streams for the moment the recogniser starts. */
+    private void silenceTones() {
+        if (audio == null) {
+            audio = (AudioManager) context.getSystemService(Context.AUDIO_SERVICE);
+        }
+        if (audio == null) return;
+        try {
+            if (!systemMuted) {
+                systemWasMuted = audio.isStreamMute(AudioManager.STREAM_SYSTEM);
+                if (!systemWasMuted) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_SYSTEM,
+                            AudioManager.ADJUST_MUTE, 0);
+                    systemMuted = true;
+                }
+            }
+            if (!musicMuted) {
+                musicWasMuted = audio.isStreamMute(AudioManager.STREAM_MUSIC);
+                if (!musicWasMuted) {
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                            AudioManager.ADJUST_MUTE, 0);
+                    musicMuted = true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            // A phone that refuses the mute simply keeps its tone; nothing breaks.
+        }
+    }
+
+    /** Put the streams back exactly as they were. Safe to call at any time. */
+    private void restoreTones() {
+        if (audio == null) return;
+        try {
+            if (systemMuted) {
+                audio.adjustStreamVolume(AudioManager.STREAM_SYSTEM,
+                        AudioManager.ADJUST_UNMUTE, 0);
+                systemMuted = false;
+            }
+            if (musicMuted) {
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                        AudioManager.ADJUST_UNMUTE, 0);
+                musicMuted = false;
+            }
+        } catch (RuntimeException ignored) {
+            // nothing to restore
         }
     }
 
@@ -250,7 +316,9 @@ public class OnDeviceEngine implements SpeechEngine {
         recognizer = SpeechRecognizer.createSpeechRecognizer(context);
         recognizer.setRecognitionListener(new RecognitionListener() {
             public void onReadyForSpeech(Bundle b) {
-                // The screen is driven by our own phase, not by this callback.
+                // The start tone has played by now: give the phone its sound back
+                // before anything else can need it.
+                restoreTones();
             }
 
             public void onBeginningOfSpeech() {

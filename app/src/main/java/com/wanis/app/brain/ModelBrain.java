@@ -3,8 +3,10 @@ package com.wanis.app.brain;
 import com.wanis.app.link.Nxb;
 import com.wanis.app.memory.MemoryApi;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -144,6 +146,87 @@ public final class ModelBrain implements BrainEngine {
 
     public String lastRoute() {
         return lastRoute;
+    }
+
+    /** Tokens as they arrive, then the whole reply once the stream closes. */
+    public interface StreamSink {
+        void onDelta(String text);
+
+        void onDone(String full);
+
+        void onError(String why);
+    }
+
+    /**
+     * The same first provider, asked to stream. Chunks are handed over as they
+     * arrive so she can start speaking while the model is still writing; if the
+     * stream cannot open at all, the caller falls back to the ordinary path.
+     */
+    public void stream(final String heard, final StreamSink sink) {
+        final String said = heard == null ? "" : heard.trim();
+        if (said.isEmpty() || providers.isEmpty()) {
+            sink.onError("no-provider");
+            return;
+        }
+        io.submit(() -> {
+            Provider provider = providers.get(0);
+            HttpURLConnection connection = null;
+            try {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("model", provider.model);
+                body.put("messages", messages(said));
+                body.put("temperature", 0.6);
+                body.put("max_tokens", provider.maxTokens);
+                body.put("stream", true);
+
+                byte[] payload = Nxb.write(body).getBytes(StandardCharsets.UTF_8);
+                connection = (HttpURLConnection) new URL(provider.url).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout((int) TOTAL_CAP_MS);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+                connection.setRequestProperty("Accept", "text/event-stream");
+                if (!provider.key.isEmpty()) {
+                    connection.setRequestProperty("Authorization", "Bearer " + provider.key);
+                }
+                OutputStream out = connection.getOutputStream();
+                try {
+                    out.write(payload);
+                } finally {
+                    out.close();
+                }
+                if (connection.getResponseCode() < 200 || connection.getResponseCode() >= 300) {
+                    lastFailure = provider.name + ": http " + connection.getResponseCode();
+                    sink.onError(lastFailure);
+                    return;
+                }
+                BufferedReader reader = new BufferedReader(new InputStreamReader(
+                        connection.getInputStream(), StandardCharsets.UTF_8));
+                StringBuilder full = new StringBuilder();
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (Sse.done(line)) break;
+                    String delta = Sse.delta(line);
+                    if (delta == null || delta.isEmpty()) continue;
+                    full.append(delta);
+                    sink.onDelta(delta);
+                }
+                reader.close();
+                if (full.length() == 0) {
+                    sink.onError("empty-stream");
+                    return;
+                }
+                remember(said, full.toString());
+                lastRoute = "model:" + provider.name + ":stream";
+                sink.onDone(full.toString());
+            } catch (Throwable broken) {
+                lastFailure = shortReason(broken);
+                sink.onError(lastFailure);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        });
     }
 
     /**

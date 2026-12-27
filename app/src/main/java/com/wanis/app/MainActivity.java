@@ -22,9 +22,11 @@ import com.wanis.app.asr.OnDeviceEngine;
 import com.wanis.app.asr.SpeechEngine;
 import com.wanis.app.audio.BargeIn;
 import com.wanis.app.brain.BrainEngine;
+import com.wanis.app.brain.Chunker;
 import com.wanis.app.brain.KeylessQuota;
 import com.wanis.app.brain.ModelBrain;
 import com.wanis.app.brain.ModelConfig;
+import com.wanis.app.brain.Router;
 import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
 import com.wanis.app.memory.MemoryStore;
@@ -97,8 +99,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private VoiceCheck voice;
     /** His five recordings of her name, and the switch that turns listening on. */
     private WakeEnrollment enrollment;
-    /** The one wake control left: how eagerly she listens, and the way in and out. */
-    private TextView wakeChip;
     /** His endpoint, and the rules underneath it. */
     private ModelConfig modelConfig;
     private ModelBrain model;
@@ -109,8 +109,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     /** True for a conversation started by a voice that is not the enrolled one. */
     private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
-    /** One more offer a week after a no, and then never again. */
-    private static final long ASK_AGAIN_AFTER_MS = 7L * 24 * 60 * 60 * 1000;
     private final Runnable sleepRunnable = this::goToSleep;
 
     private static final long DEDUPE_WINDOW_MS = 3000;
@@ -152,8 +150,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         wakePrefs = new WakePrefs(this);
         voice = new VoiceCheck(this);
         enrollment = new WakeEnrollment(this);
-        maybeAskEnrollment();
-        addSensitivityChip(root);
+        // No mic affordance on the face: nothing that opens and closes, nothing to
+        // tap about listening. The wake word is set up once and then it is hers.
         if (wakePrefs.enabled()) startWakeService();
 
         speech = new Speech(this, new Speech.Listener() {
@@ -206,6 +204,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         });
 
         askEverything();
+        maybeEnrolWakeWord();
         if (getIntent() != null && getIntent().getBooleanExtra("woken", false)) {
             getIntent().removeExtra("woken");
             face.setFaceState(FaceView.State.ASLEEP);
@@ -347,6 +346,13 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 if (acted.permission != null) offerPermission(acted.permission);
                 return;
             }
+            // A real question goes down the streaming path: she starts speaking
+            // while the model is still writing. Everything else is answered here.
+            if (model != null && model.configured()
+                    && Router.needsModel(RulesBrain.normalize(heard))) {
+                answerStreaming(heard, turn);
+                return;
+            }
             // The brain may be waiting on his server: run it off the UI thread so
             // the face keeps breathing and the screen never freezes.
             new Thread(() -> {
@@ -361,6 +367,90 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 final BrainEngine.Reply reply = answer;
                 ui.post(() -> deliver(reply, turn, heard));
             }, "nour-brain").start();
+        });
+    }
+
+    /**
+     * The live path: tokens in, speech out, at the same time.
+     *
+     * The first speakable chunk starts synthesis immediately; later chunks queue
+     * behind it while the model is still writing. If nothing arrives within two
+     * seconds she answers from the rules instead of sitting silent, and if the
+     * stream fails she falls back the same way - no line ever announces it.
+     */
+    private void answerStreaming(final String heard, final int turn) {
+        final Chunker chunker = new Chunker();
+        final long startedAt = System.currentTimeMillis();
+        final boolean[] spoke = {false};
+        final boolean[] gaveUp = {false};
+        final String style = styleFor("neutral");
+        face.setFaceState(FaceView.State.THINKING);
+        if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setThinking(true);
+
+        final Runnable giveUp = () -> {
+            if (gaveUp[0] || spoke[0] || turn != turnToken) return;
+            gaveUp[0] = true;
+            speech.abortLive();
+            BrainEngine.Reply plain = model == null ? null : model.fallbackReply(heard);
+            String line = plain == null || plain.text == null || plain.text.trim().isEmpty()
+                    ? "معلش، مش وصلني. قولي تاني." : plain.text;
+            face.setFaceState(expressionFor(plain == null ? "neutral" : plain.expression));
+            speak(line);
+        };
+        ui.postDelayed(giveUp, 2000);
+
+        model.stream(heard, new ModelBrain.StreamSink() {
+            @Override
+            public void onDelta(String text) {
+                if (gaveUp[0]) return;
+                String chunk = chunker.push(text);
+                if (chunk == null) return;
+                ui.post(() -> {
+                    if (gaveUp[0] || turn != turnToken) return;
+                    if (!spoke[0]) {
+                        spoke[0] = true;
+                        ui.removeCallbacks(giveUp);
+                        if (engine instanceof OnDeviceEngine) {
+                            ((OnDeviceEngine) engine).setThinking(false);
+                        }
+                        if (!speech.beginLive(style)) {
+                            speech.pushLive(chunker.pending());
+                        }
+                        android.util.Log.i("Nour", "live: first chunk "
+                                + (System.currentTimeMillis() - startedAt) + " ms after he stopped");
+                    }
+                    speech.pushLive(chunk);
+                });
+            }
+
+            @Override
+            public void onDone(String full) {
+                String tail = chunker.flush();
+                ui.post(() -> {
+                    if (gaveUp[0] || turn != turnToken) return;
+                    ui.removeCallbacks(giveUp);
+                    if (!spoke[0]) {
+                        // A very short reply never crossed the chunk threshold.
+                        spoke[0] = true;
+                        if (engine instanceof OnDeviceEngine) {
+                            ((OnDeviceEngine) engine).setThinking(false);
+                        }
+                        face.setFaceState(expressionFor("neutral"));
+                        speak(full);
+                        return;
+                    }
+                    if (tail != null) speech.pushLive(tail);
+                    speech.endLive();
+                    android.util.Log.i("Nour", "live: whole reply in "
+                            + (System.currentTimeMillis() - startedAt) + " ms");
+                });
+            }
+
+            @Override
+            public void onError(String why) {
+                android.util.Log.w("Nour", "live stream failed: " + why);
+                ui.post(giveUp);
+            }
         });
     }
 
@@ -670,6 +760,19 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             intent.removeExtra("quota");
             if (quota != null) ui.post(() -> showError(quota.describe()));
         }
+        if (intent.hasExtra("wakeSensitivity")) {
+            int level = intent.getIntExtra("wakeSensitivity", 1);
+            intent.removeExtra("wakeSensitivity");
+            wakePrefs.setSensitivity(level);
+            if (wakePrefs.enabled()) {
+                stopWakeService();
+                startWakeService();
+            }
+        }
+        if (intent.getBooleanExtra("enrolWake", false)) {
+            intent.removeExtra("enrolWake");
+            ui.postDelayed(this::enrollVoice, 300);
+        }
         if (intent.getBooleanExtra("freeOff", false)) {
             intent.removeExtra("freeOff");
             modelConfig.setFreeOff(true);
@@ -837,104 +940,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     // ------------------------------------------------------------- wake word
 
     /**
-     * One question, once, at first launch. He asked for the microphone button to
-     * go, so this is the whole onboarding: say yes and she learns his voice now,
-     * say no and she asks once more a week later before it is final.
-     *
-     * The question waits for the microphone permission, because a yes with no
-     * permission is a promise she cannot keep - and it is marked asked when it is
-     * shown, not when it is answered, so a dismissal still counts as answered.
-     */
-    private void maybeAskEnrollment() {
-        if (wakePrefs == null || enrollment == null) return;
-        if (enrollment.enrolled()) return;                 // nothing left to ask
-        if (!Permissions.granted(this, Permissions.RECORD_AUDIO)) return;
-        if (wakePrefs.declinedTwice()) return;             // he said no twice; that is final
-        long declinedAt = wakePrefs.declinedAt();
-        if (declinedAt > 0 && System.currentTimeMillis() - declinedAt < ASK_AGAIN_AFTER_MS) {
-            return;                                        // the week has not passed yet
-        }
-        ui.postDelayed(this::askEnrollment, 1200);
-    }
-
-    /**
-     * The question itself. His no is respected for a week and then offered once
-     * more - not to wear him down, but because a feature he never got to see work
-     * should not be lost to one tap on the first day.
-     */
-    private void askEnrollment() {
-        if (wakePrefs == null || enrollment == null || enrollment.enrolled()) return;
-        wakePrefs.setAskedOnce(true);
-        dialog("كلمة التنبيه",
-                "عايزني أدرب على صوتك عشان أسمعك والتطبيق مقفول؟",
-                "أيوه", this::startEnrollment,
-                "لأ", this::declineEnrollment);
-    }
-
-    private void declineEnrollment() {
-        if (wakePrefs.declinedAt() == 0L) {
-            wakePrefs.setDeclinedAt(System.currentTimeMillis());
-        } else {
-            wakePrefs.setDeclinedTwice(true);              // asked, and asked again
-        }
-    }
-
-    /** How eagerly she listens is his call, not a constant. Three steps, one tap. */
-    private void addSensitivityChip(ViewGroup root) {
-        final TextView sensitivity = new TextView(this);
-        sensitivity.setText("حساسية");
-        sensitivity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        sensitivity.setGravity(Gravity.CENTER);
-        sensitivity.setPadding(18, 10, 18, 10);
-        sensitivity.setTextColor(0xCCFFFFFF);
-        sensitivity.setAlpha(wakePrefs.enabled() ? 0.9f : 0.35f);
-        sensitivity.setOnClickListener(v -> {
-            int level = wakePrefs.nextSensitivity();
-            showError(com.wanis.app.wake.KeywordMatcher.describe(level));
-            if (wakePrefs.enabled()) {
-                stopWakeService();
-                startWakeService();
-            }
-        });
-        // Long press: off when she is listening, and the question again when she is
-        // not. Invisible on purpose, but it means neither state is a dead end - a
-        // microphone with no way back is a trap, not a minimal design.
-        sensitivity.setOnLongClickListener(v -> {
-            if (wakePrefs.enabled()) {
-                wakePrefs.setEnabled(false);
-                paintWakeChip(false);
-                stopWakeService();
-                showError("قفلت كلمة التنبيه. دوس مطول تاني لو عايز ترجعها.");
-                if (!asleep) beginHearing();
-            } else {
-                askEnrollment();
-            }
-            return true;
-        });
-        FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        chip.setMargins(0, 0, 24, 24);
-        root.addView(sensitivity, chip);
-        wakeChip = sensitivity;
-    }
-
-    private void paintWakeChip(boolean on) {
-        if (wakeChip == null) return;
-        // Never fully hidden: this chip is also the way back to enrollment, so a
-        // state with no visible control would be the trap we just removed.
-        wakeChip.setAlpha(on ? 0.9f : 0.35f);
-    }
-
-    /**
      * Five recordings of her name, with what she heard shown after each one, then
      * the switch turns itself on. During enrollment nothing else holds the mic.
      */
-    /** Started by the question, and by nothing else. */
-    private void startEnrollment() {
-        enrollVoice();
-    }
-
     private void enrollVoice() {
         final TextView prompt = new TextView(this);
         prompt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
@@ -960,7 +968,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             ((ViewGroup) prompt.getParent()).removeView(prompt);
             if (saved) {
                 wakePrefs.setEnabled(true);
-                paintWakeChip(true);
                 startWakeService();
                 showError("اتسجلت. هسمع اسمي منك دلوقتي. جرب تقوله وأنا ساكتة.");
             } else {
@@ -980,6 +987,24 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 ui.postDelayed(() -> enrollStep(prompt, samples, round + 1), 450);
             });
         }, "nour-enroll").start(), 700);
+    }
+
+    /**
+     * The one-time setup, and the only moment anything about the microphone is on
+     * screen: she asks for her name five times, then never mentions it again.
+     * After that the wake word is simply on - there is no switch to find.
+     */
+    private void maybeEnrolWakeWord() {
+        if (enrollment == null || enrollment.enrolled()) {
+            if (wakePrefs != null && enrollment != null && enrollment.enrolled()) {
+                wakePrefs.setEnabled(true);
+                startWakeService();
+            }
+            return;
+        }
+        if (!Permissions.granted(this, Permissions.RECORD_AUDIO)) return;
+        if (getIntent() != null && getIntent().getBooleanExtra("noEnrol", false)) return;
+        ui.postDelayed(this::enrollVoice, 1500);
     }
 
     private void startWakeService() {
@@ -1054,9 +1079,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 Permissions.noteRefusal(this, permissions[i]);
             }
         }
-        // The microphone answer is in, so the one-time question can be asked now
-        // instead of waiting for the next launch.
-        maybeAskEnrollment();
         askSpecialAccess();
     }
 

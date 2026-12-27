@@ -39,6 +39,9 @@ public final class Speech {
     private boolean speaking = false;
     private boolean fellBack = false;
     private String[] currentParts = null;
+    /** The streaming voice, while a reply is being written and spoken at once. */
+    private LiveVoice live;
+    private final StringBuilder liveText = new StringBuilder();
 
     public Speech(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -80,6 +83,59 @@ public final class Speech {
                 listener.onVoice("online:" + voice);
             }
         });
+    }
+
+    // ------------------------------------------------------------------ live
+
+    /** Starts speaking a reply that is still being written. False when offline. */
+    public boolean beginLive(String style) {
+        if (!online()) {
+            listener.onVoice("phone:offline");
+            return false;
+        }
+        stop();
+        liveText.setLength(0);
+        fellBack = false;
+        live = new LiveVoice(context, new LiveVoice.Listener() {
+            @Override public void onStart(String voice) { startSpeaking("online"); }
+
+            @Override public void onDone() { finishSpeaking(); }
+
+            @Override public void onError(String why) {
+                // The websocket failed before she said anything: the phone says it
+                // instead, so a dead socket never leaves him with silence.
+                String said = liveText.toString().trim();
+                if (!said.isEmpty() && !fellBack) {
+                    fellBack = true;
+                    speaking = false;
+                    phone.speakParts(sentences(said));
+                    return;
+                }
+                finishSpeaking();
+                listener.onError(why);
+            }
+        });
+        live.start(style);
+        return true;
+    }
+
+    public void pushLive(String chunk) {
+        if (chunk == null || chunk.trim().isEmpty()) return;
+        liveText.append(chunk).append(' ');
+        if (live != null) live.push(chunk);
+    }
+
+    public void endLive() {
+        if (live != null) live.finish();
+    }
+
+    /** Barge-in, or a turn that failed: everything stops now. */
+    public void abortLive() {
+        if (live != null) {
+            live.stop();
+            live = null;
+        }
+        finishSpeaking();
     }
 
     private void startSpeaking(String which) {
@@ -173,6 +229,10 @@ public final class Speech {
     }
 
     public void stop() {
+        if (live != null) {
+            live.stop();
+            live = null;
+        }
         neural.stop();
         phone.stop();
         if (speaking) {
