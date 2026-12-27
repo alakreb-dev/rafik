@@ -116,7 +116,33 @@ public final class Speech {
 
     public void speak(String text, String style) {
         if (text == null || text.trim().isEmpty()) return;
-        speakParts(new String[]{text}, style);
+        speakParts(sentences(text), style);
+    }
+
+    /**
+     * One reply, split so she starts speaking after the first sentence instead of
+     * waiting for the whole thing to be synthesised. Short pieces are merged and
+     * long ones are broken at a comma, because a two-word clip costs a round trip
+     * and a forty-word clip delays the first word.
+     */
+    public static String[] sentences(String text) {
+        String clean = text.trim();
+        if (clean.isEmpty()) return new String[0];
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (int i = 0; i < clean.length(); i++) {
+            char c = clean.charAt(i);
+            current.append(c);
+            boolean end = c == '.' || c == '!' || c == '؟' || c == '?' || c == '\n';
+            boolean longEnough = current.length() >= 90
+                    && (c == '،' || c == ',' || c == ' ');
+            if ((end && current.toString().trim().length() >= 12) || longEnough) {
+                parts.add(current.toString().trim());
+                current.setLength(0);
+            }
+        }
+        if (current.toString().trim().length() > 0) parts.add(current.toString().trim());
+        return parts.toArray(new String[0]);
     }
 
     /**

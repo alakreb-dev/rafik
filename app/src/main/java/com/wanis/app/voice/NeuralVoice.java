@@ -48,6 +48,10 @@ public final class NeuralVoice {
     private static final int ATTEMPT_TIMEOUT_MS = 4500;
     private static final long TOTAL_BUDGET_MS = 9000;
 
+    /** His own defaults from lib/tts.js: slower and a touch lower than the service's. */
+    private static final String RATE = "-8%";
+    private static final String PITCH = "-2Hz";
+
     private static final String[] VOICES = {
             "ar-EG-SalmaNeural",     // Egyptian, female: her voice, and the reliable one
             "ar-EG-ShakirNeural",    // Egyptian male, kept as a fallback only
@@ -181,14 +185,14 @@ public final class NeuralVoice {
 
     /** rate and pitch per mood: the same words in a different voice. */
     private static String[] prosody(String style) {
-        if (style == null) return new String[]{"-8%", "+0Hz"};
+        if (style == null) return new String[]{RATE, PITCH};
         switch (style) {
             case "excited": return new String[]{"+6%", "+3Hz"};
             case "warm": return new String[]{"+0%", "+1Hz"};
             case "tease": return new String[]{"+2%", "+2Hz"};
-            case "calm": return new String[]{"-6%", "+0Hz"};
+            case "calm": return new String[]{"-6%", "-1Hz"};
             case "serious": return new String[]{"-4%", "-2Hz"};
-            default: return new String[]{"-8%", "+0Hz"};
+            default: return new String[]{RATE, PITCH};
         }
     }
 

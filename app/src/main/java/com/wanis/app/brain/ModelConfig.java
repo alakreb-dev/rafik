@@ -21,6 +21,7 @@ public final class ModelConfig {
     private static final String KEY_KEY = "key";
     private static final String KEY_MODEL = "model";
     private static final String KEY_ENGINE = "engineUrl";
+    private static final String KEY_ENGINE_TOKEN = "engineToken";
     private static final String KEY_FREE = "freeUrl";
     private static final String KEY_FREE_MODEL = "freeModel";
     private static final String KEY_FREE_OFF = "freeOff";
@@ -35,6 +36,14 @@ public final class ModelConfig {
      * a day per network. It is the default because it is what makes her think
      * before the master key exists; the count is kept by {@link KeylessQuota}.
      */
+    /**
+     * Gemini through its OpenAI-compatible door. First in the chain when the build
+     * carries a key, which is the shape his own chain gives it.
+     */
+    public static final String GEMINI_URL =
+            "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
+    public static final String GEMINI_MODEL = "gemini-3.5-flash-lite";
+
     public static final String DEFAULT_FREE_URL = "https://text.pollinations.ai/openai";
     public static final String DEFAULT_FREE_MODEL = "openai";
 
@@ -95,6 +104,10 @@ public final class ModelConfig {
     /** His own engine, if he ever gives us one. Empty by default. */
     public String engineUrl() {
         return prefs.getString(KEY_ENGINE, "");
+    }
+
+    public String engineToken() {
+        return prefs.getString(KEY_ENGINE_TOKEN, "");
     }
 
     public void setEngineUrl(String url) {

@@ -42,7 +42,7 @@ public class RulesBrain implements BrainEngine {
     @Override
     public Reply reply(String raw) {
         String t = normalize(raw);
-        if (t.isEmpty()) return new Reply("مسمعتش. قول تاني.", "neutral");
+        if (t.isEmpty()) return new Reply("معلش، قولي تاني.", "neutral");
 
         // Her slogan. The recogniser will mangle it, so this matches the
         // distinctive words and the shape of the sentence, not the exact string.
@@ -131,7 +131,7 @@ public class RulesBrain implements BrainEngine {
         String project = Projects.line(t);
         if (project != null) return new Reply(project, "neutral");
 
-        return new Reply("مش فاهمك. قول تاني.", "confused");
+        return new Reply("معلش، مش وصلني. قولي تاني.", "confused");
     }
 
     /**

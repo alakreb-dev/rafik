@@ -629,13 +629,17 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
      */
     private java.util.List<ModelBrain.Provider> chain() {
         java.util.List<ModelBrain.Provider> chain = new java.util.ArrayList<>();
-        if (modelConfig.configured()) {
-            chain.add(new ModelBrain.Provider("deployment", modelConfig.url(),
-                    modelConfig.key(), modelConfig.model(), 220));
+        // His chain, in his order. Gemini first, because a build-time key is the
+        // only credential that can actually answer today; an empty key simply
+        // skips to the next provider instead of failing.
+        String key = modelConfig.key();
+        if (!key.isEmpty()) {
+            chain.add(new ModelBrain.Provider("gemini", ModelConfig.GEMINI_URL, key,
+                    ModelConfig.GEMINI_MODEL, 250));
         }
         if (modelConfig.engineUrl().startsWith("http")) {
-            chain.add(new ModelBrain.Provider("engine", modelConfig.engineUrl(), "",
-                    modelConfig.model(), 150));
+            chain.add(new ModelBrain.Provider("engine", modelConfig.engineUrl(),
+                    modelConfig.engineToken(), modelConfig.model(), 250));
         }
         if (modelConfig.freeUrl().startsWith("http")) {
             chain.add(new ModelBrain.Provider("free", modelConfig.freeUrl(), "",
