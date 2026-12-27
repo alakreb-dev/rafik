@@ -20,3 +20,9 @@
 # what keeps the answer conditional, so the day a transport exists the same
 # binary answers differently and nobody edits a string.
 -keep class com.wanis.app.link.** { *; }
+
+# Class names alone are not enough. A crash trace from his phone is the only
+# debugging tool this project has, and a frame that says OnDeviceEngine.b() names
+# nothing. Shrinking still removes what nothing calls; what survives keeps the name
+# it was written with, so the trace reads like the source.
+-keepclassmembers,allowshrinking class com.wanis.app.** { *; }
