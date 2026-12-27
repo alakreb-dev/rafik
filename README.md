@@ -1,10 +1,9 @@
-# الرفيق (Rafik)
+# ونيس (Wanis)
 
-The companion app: a face on the screen, continuous listening, reminders. It is a member of the
-Nexus family - Nexus is the product line, Rafik is this app - and it shares nothing with the Nexus
-unlocker except the person who ships it and the key it is signed with.
+A face on the screen, continuous listening, reminders: a companion app. It is its own product with
+its own name, its own package and its own signing key.
 
-- Package: `com.nexus.rafik`
+- Package: `com.wanis.app`
 - minSdk 26, targetSdk 34, compileSdk 34, Java 17
 - Landscape, immersive, no dependencies
 - Native: the face is drawn with `Canvas` in `FaceView`, the voice is the system recogniser and
@@ -23,7 +22,7 @@ The build machine has no network, so the Gradle cache must already hold the Andr
     export ANDROID_HOME=<an Android SDK with build-tools 34.0.0>
     gradle --offline assembleRelease
 
-Then align and sign with the release keystore, second alias `rafik` - see `SIGNING.md`.
+Then align and sign with the release keystore, alias `wanis` - see `SIGNING.md`.
 
 ## Direction
 
@@ -36,25 +35,25 @@ Then align and sign with the release keystore, second alias `rafik` - see `SIGNI
 
 ## The name
 
-This is Rafik. Nexus is the company; Nexus Unlocker is a different product with its own app. No
-artefact, package, label, log line, release tag or page here carries that other name. The build
+This is ونيس. Its name, its package and its signing key are its own; no other product's name appears
+in the app, its artefact name, its package, its label or its signature. The build
 enforces it: the `checkProductName` task scans the manifest, resources, page assets and Java sources
 and fails the build when the word appears. The release artefact is named from `versionName` by
-`tools/make-release.sh`, so it is `Rafik-<version>.apk` and never anything else.
+`tools/make-release.sh`, so it is `Wanis-<version>.apk` and never anything else.
 
-The one place the other name survives is the signing certificate's own subject
-(`CN=Nexus Unlocker Rafik`). A certificate cannot be renamed without a new key, and a new key would
-stop the app installing over the previous version.
+The signing certificate's subject is `CN=Wanis, C=EG` - its own identity, and the only one it has
+ever had. See `SIGNING.md` for why it must never be replaced.
 
 ## Version history
 
+- **0.4.0** (versionCode 7) - the app is ونيس, package `com.wanis.app`, signed with its own key. The
+  microphone is closed before it speaks so it cannot hear itself; one reply per turn; interrupting is
+  a tap on the face; an Egyptian voice first, then any Arabic; short Egyptian replies. **Not launched
+  on a device.**
 - **0.2.0** (versionCode 4) - the app rewritten natively: Canvas face, system recogniser,
   `TextToSpeech`, SQLite reminders, a microphone foreground service, offline rules. No WebView, no
   assets, and no `INTERNET` permission in the manifest. Installs over 0.1.1 because the version code
   is higher and the key is the same. **Not launched on a device.**
-- **0.1.2** - the artefact is named `Rafik-0.1.2.apk`. The app's own name is the only name in it;
-  the build gate above exists so it stays that way. Same applicationId, so it installs over 0.1.1.
-  Not launched on a device.
 - **0.1.1** - the page loads from a virtual https origin instead of `file://`, so its modules run.
   Three visible Arabic failure screens replace a silent black one: a main-frame load error, a page
   script error, and a 3-second watchdog if the page never initialises. Built and signed, and the
@@ -64,6 +63,6 @@ stop the app installing over the previous version.
 
 ## What it is not
 
-It does not talk to the Nexus unlocker, does not check a licence, and carries no catalogue. It is
+It does not talk to any other app, does not check a licence, and carries no catalogue. It is
 one person's companion app, published here so it has its own history rather than living inside
 another product's repository.
