@@ -15,6 +15,7 @@ public final class WakePrefs {
     private static final String FILE = "nour-wake";
     private static final String KEY_ENABLED = "enabled";
     private static final String KEY_SENSITIVITY = "sensitivity";
+    private static final String KEY_ASKED = "asked";
 
     private final SharedPreferences prefs;
 
@@ -25,6 +26,15 @@ public final class WakePrefs {
 
     public boolean enabled() {
         return prefs.getBoolean(KEY_ENABLED, false);
+    }
+
+    /** The first-launch question is asked once. A "no" is an answer, not a retry. */
+    public boolean askedOnce() {
+        return prefs.getBoolean(KEY_ASKED, false);
+    }
+
+    public void setAskedOnce(boolean asked) {
+        prefs.edit().putBoolean(KEY_ASKED, asked).apply();
     }
 
     public void setEnabled(boolean enabled) {

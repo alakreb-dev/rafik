@@ -34,7 +34,7 @@ unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
 "$bt/zipalign" -f -p 4 "$unsigned" "$out/aligned.apk"
 # --ks-pass file: once, never --key-pass with the same file (that exhausts it).
 "$bt/apksigner" sign --ks "$NEXUS_KS" --ks-key-alias "${NEXUS_KS_ALIAS:-wanis}" \
-    --ks-pass "file:$NEXUS_KS_PASS_FILE" --out "$out/Wanis-$version.apk" "$out/aligned.apk"
+    --ks-pass "file:$NEXUS_KS_PASS_FILE" --out "$out/Nour-$version.apk" "$out/aligned.apk"
 rm -f "$out/aligned.apk"
 
 # ------------------------------------------------------------ the tree goes up
@@ -46,21 +46,21 @@ if git diff --cached --quiet; then
     echo "tree: nothing new to commit (already at $(git rev-parse --short HEAD))"
 else
     git -c user.email=dev@wanis.local -c user.name=wanis \
-        commit -q -m "build $version: the tree that produced Wanis-$version.apk"
+        commit -q -m "build $version: the tree that produced Nour-$version.apk"
     echo "committed $(git rev-parse --short HEAD)"
 fi
 
 if ! git push -q "$remote" "HEAD:$branch"; then
-    mv "$out/Wanis-$version.apk" "$out/Wanis-$version.apk.UNPUSHED"
+    mv "$out/Nour-$version.apk" "$out/Nour-$version.apk.UNPUSHED"
     echo "PUSH FAILED - this build is not on GitHub, so it is not a build." >&2
-    echo "the artefact is at $out/Wanis-$version.apk.UNPUSHED and must not be published" >&2
+    echo "the artefact is at $out/Nour-$version.apk.UNPUSHED and must not be published" >&2
     exit 1
 fi
 
 local_head=$(git rev-parse HEAD)
 remote_head=$(git ls-remote "$remote" "refs/heads/$branch" | cut -f1)
 if [ "$local_head" != "$remote_head" ]; then
-    mv "$out/Wanis-$version.apk" "$out/Wanis-$version.apk.UNPUSHED"
+    mv "$out/Nour-$version.apk" "$out/Nour-$version.apk.UNPUSHED"
     echo "remote $branch is $remote_head, local is $local_head - the push did not land" >&2
     exit 1
 fi
@@ -71,8 +71,8 @@ echo "pushed: $branch is $local_head"
 git archive --format=zip -o "$out/source-$version.zip" HEAD
 echo "source: $out/source-$version.zip $(stat -c '%s bytes' "$out/source-$version.zip")"
 
-"$bt/apksigner" verify --print-certs "$out/Wanis-$version.apk" | head -3
-"$bt/aapt2" dump badging "$out/Wanis-$version.apk" \
+"$bt/apksigner" verify --print-certs "$out/Nour-$version.apk" | head -3
+"$bt/aapt2" dump badging "$out/Nour-$version.apk" \
     | grep -E "^package|application-label|launchable-activity"
-sha256sum "$out/Wanis-$version.apk" "$out/source-$version.zip"
-stat -c '%s bytes  %n' "$out/Wanis-$version.apk" "$out/source-$version.zip"
+sha256sum "$out/Nour-$version.apk" "$out/source-$version.zip"
+stat -c '%s bytes  %n' "$out/Nour-$version.apk" "$out/source-$version.zip"

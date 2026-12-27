@@ -14,14 +14,14 @@
 # the file that was signed here.
 set -e
 version=${1:?usage: sh tools/publish-release.sh <version> [apk] [source.zip]}
-apk=${2:-/tmp/out/Wanis-$version.apk}
+apk=${2:-/tmp/out/Nour-$version.apk}
 src=${3:-/tmp/out/source-$version.zip}
 here=$(cd "$(dirname "$0")/.." && pwd)
 cd "$here"
 
 : "${GITHUB_TOKEN:?set GITHUB_TOKEN}"
 repo=alakreb-dev/rafik
-tag="wanis-$version"
+tag="nour-$version"
 api="https://api.github.com/repos/$repo"
 auth="Authorization: Bearer $GITHUB_TOKEN"
 

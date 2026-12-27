@@ -94,6 +94,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private VoiceCheck voice;
     /** His five recordings of her name, and the switch that turns listening on. */
     private WakeEnrollment enrollment;
+    /** The one wake control left: how eagerly she listens. */
+    private TextView wakeChip;
     /** True for a conversation started by a voice that is not the enrolled one. */
     private boolean strangerSession = false;
     private static final long SLEEP_AFTER_SILENCE_MS = 15000;
@@ -132,7 +134,8 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         wakePrefs = new WakePrefs(this);
         voice = new VoiceCheck(this);
         enrollment = new WakeEnrollment(this);
-        addWakeToggle(root);
+        maybeAskEnrollment();
+        addSensitivityChip(root);
         if (wakePrefs.enabled()) startWakeService();
 
         speech = new Speech(this, new Speech.Listener() {
@@ -702,51 +705,26 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     // ------------------------------------------------------------- wake word
 
     /**
-     * Two controls in the corner. The microphone is on, off, and - double tap -
-     * the place she learns his voice. The sensitivity chip appears only while she
-     * is on, because how eagerly she listens is a setting, not a constant.
+     * One question, once, at first launch. He asked for the microphone button to
+     * go, so this is the whole onboarding: say yes and she learns his voice now,
+     * say no and she never asks again.
+     *
+     * The question waits for the microphone permission, because a yes with no
+     * permission is a promise she cannot keep - and it is marked asked when it is
+     * shown, not when it is answered, so a dismissal still counts as answered.
      */
-    private void addWakeToggle(ViewGroup root) {
-        final TextView toggle = new TextView(this);
-        toggle.setText("🎙");
-        toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        toggle.setGravity(Gravity.CENTER);
-        toggle.setPadding(24, 16, 24, 16);
-        paintWakeToggle(toggle, wakePrefs.enabled());
-        final long[] lastTap = {0L};
-        toggle.setOnClickListener(v -> {
-            long now = System.currentTimeMillis();
-            if (now - lastTap[0] < 350) {
-                lastTap[0] = 0L;
-                enrollVoice(toggle);        // two taps: learn his voice again
-                return;
-            }
-            lastTap[0] = now;
-            if (wakePrefs.enabled()) {
-                wakePrefs.setEnabled(false);
-                paintWakeToggle(toggle, false);
-                stopWakeService();
-                if (!asleep) beginHearing();
-                return;
-            }
-            // Turning it on for the first time is an onboarding step, not a switch:
-            // she cannot listen for a voice she has never heard.
-            if (!enrollment.enrolled()) {
-                enrollVoice(toggle);
-                return;
-            }
-            wakePrefs.setEnabled(true);
-            paintWakeToggle(toggle, true);
-            startWakeService();
-        });
+    private void maybeAskEnrollment() {
+        if (wakePrefs == null || wakePrefs.askedOnce()) return;
+        if (!Permissions.granted(this, Permissions.RECORD_AUDIO)) return;
+        wakePrefs.setAskedOnce(true);
+        ui.postDelayed(() -> dialog("كلمة التنبيه",
+                "عايزني أدرب على صوتك عشان أسمعك والتطبيق مقفول؟",
+                "أيوه", this::startEnrollment,
+                "لأ", () -> { }), 1200);
+    }
 
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.BOTTOM | Gravity.END);
-        params.setMargins(0, 0, 24, 12);
-        root.addView(toggle, params);
-
-        // How eagerly she listens is his call, not a constant. Three steps, one tap.
+    /** How eagerly she listens is his call, not a constant. Three steps, one tap. */
+    private void addSensitivityChip(ViewGroup root) {
         final TextView sensitivity = new TextView(this);
         sensitivity.setText("حساسية");
         sensitivity.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
@@ -765,20 +743,26 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         FrameLayout.LayoutParams chip = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.END);
-        chip.setMargins(0, 0, 24, 64);
+        chip.setMargins(0, 0, 24, 24);
         root.addView(sensitivity, chip);
+        wakeChip = sensitivity;
     }
 
-    private void paintWakeToggle(TextView toggle, boolean on) {
-        toggle.setTextColor(on ? 0xFFFFC15E : 0x66FFFFFF);
-        toggle.setAlpha(on ? 1f : 0.55f);
+    private void paintWakeChip(boolean on) {
+        if (wakeChip == null) return;
+        wakeChip.setAlpha(on ? 0.9f : 0f);
     }
 
     /**
      * Five recordings of her name, with what she heard shown after each one, then
      * the switch turns itself on. During enrollment nothing else holds the mic.
      */
-    private void enrollVoice(final TextView toggle) {
+    /** Started by the first-launch question, and by nothing else. */
+    private void startEnrollment() {
+        enrollVoice();
+    }
+
+    private void enrollVoice() {
         final TextView prompt = new TextView(this);
         prompt.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
         prompt.setTextColor(0xFFFFE0B2);
@@ -793,17 +777,17 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             engine = null;
         }
         final java.util.List<short[]> samples = new java.util.ArrayList<>();
-        enrollStep(prompt, toggle, samples, 0);
+        enrollStep(prompt, samples, 0);
     }
 
-    private void enrollStep(final TextView prompt, final TextView toggle,
+    private void enrollStep(final TextView prompt,
                             final java.util.List<short[]> samples, final int round) {
         if (round >= WakeEnrollment.SAMPLES) {
             boolean saved = enrollment.save(samples);
             ((ViewGroup) prompt.getParent()).removeView(prompt);
             if (saved) {
                 wakePrefs.setEnabled(true);
-                paintWakeToggle(toggle, true);
+                paintWakeChip(true);
                 startWakeService();
                 showError("اتسجلت. هسمع اسمي منك دلوقتي. جرب تقوله وأنا ساكتة.");
             } else {
@@ -820,7 +804,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 if (heard.heard) samples.add(pcm);
                 prompt.setText((heard.heard ? heard.describe() : "مسمعتش، تاني")
                         + "\nقول «يا نور» (" + (round + 2) + "/" + WakeEnrollment.SAMPLES + ")");
-                ui.postDelayed(() -> enrollStep(prompt, toggle, samples, round + 1), 450);
+                ui.postDelayed(() -> enrollStep(prompt, samples, round + 1), 450);
             });
         }, "nour-enroll").start(), 700);
     }
@@ -897,6 +881,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 Permissions.noteRefusal(this, permissions[i]);
             }
         }
+        // The microphone answer is in, so the one-time question can be asked now
+        // instead of waiting for the next launch.
+        maybeAskEnrollment();
         askSpecialAccess();
     }
 
