@@ -57,17 +57,20 @@ public final class NeuralVoice {
 
     private final Context context;
     private final Listener listener;
+    private final VoiceCache cache;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
     private MediaPlayer player;
     private Thread worker;
     private volatile boolean stopped;
     private volatile String chosen = null;
+    private volatile String sessionVoice = null;
     private final boolean[] dead = new boolean[VOICES.length];
 
     public NeuralVoice(Context context, Listener listener) {
         this.context = context.getApplicationContext();
         this.listener = listener;
+        this.cache = new VoiceCache(this.context);
     }
 
     public String chosenVoice() {
@@ -105,23 +108,20 @@ public final class NeuralVoice {
                 }, "nour-voice-" + i);
                 fetchers[i].start();
             }
-            for (Thread t : fetchers) {
-                try { t.join(ATTEMPT_TIMEOUT_MS + 1500L); } catch (InterruptedException ignored) { }
-            }
+            // Wait only for the first piece: the rest are fetched while it plays,
+            // so the silence before the first word is one fetch, not all of them.
+            try { fetchers[0].join(ATTEMPT_TIMEOUT_MS + 1500L); } catch (InterruptedException ignored) { }
             if (stopped) return;
             if (networkDown[0]) {
                 chosen = null;
                 ui.post(() -> listener.onError("مفيش نت للصوت"));
                 return;
             }
-            for (byte[] c : clips) {
-                if (c == null) {
-                    ui.post(() -> listener.onError("الصوت الأونلاين مش عارف يشتغل"));
-                    return;
-                }
+            if (clips[0] == null) {
+                ui.post(() -> listener.onError("الصوت الأونلاين مش عارف يشتغل"));
+                return;
             }
-            final String used = voiceUsed[0];
-            ui.post(() -> playSequence(clips, used));
+            ui.post(() -> playSequence(clips));
         }, "nour-voice");
         worker.start();
     }
@@ -137,11 +137,24 @@ public final class NeuralVoice {
             }
             if (System.currentTimeMillis() > deadline) return null;
             try {
+                byte[] cached = cache.get(text, VOICES[i], ratePitch[0], ratePitch[1]);
+                if (cached != null) {
+                    synchronized (this) {
+                        chosen = VOICES[i];
+                        sessionVoice = VOICES[i];
+                        if (voiceUsed[0] == null) voiceUsed[0] = VOICES[i];
+                    }
+                    return cached;
+                }
                 byte[] got = EdgeSpeech.synth(text, VOICES[i], ATTEMPT_TIMEOUT_MS,
                         ratePitch[0], ratePitch[1]);
                 if (got != null && got.length > 500) {
+                    cache.put(text, VOICES[i], ratePitch[0], ratePitch[1], got);
+                }
+                if (got != null && got.length > 500) {
                     synchronized (this) {
                         chosen = VOICES[i];
+                        sessionVoice = VOICES[i];
                         if (voiceUsed[0] == null) voiceUsed[0] = VOICES[i];
                     }
                     return got;
@@ -179,20 +192,27 @@ public final class NeuralVoice {
         }
     }
 
-    private void playSequence(byte[][] clips, String voice) {
+    private void playSequence(byte[][] clips) {
         if (stopped) return;
-        int total = 0;
-        for (byte[] c : clips) if (c != null) total += c.length;
-        listener.onVoice(voice == null ? "?" : voice, total);
+        listener.onVoice(sessionVoice == null ? "?" : sessionVoice,
+                clips[0] == null ? 0 : clips[0].length);
         listener.onStart();
-        playAt(clips, 0);
+        playAt(clips, 0, 0);
     }
 
-    private void playAt(byte[][] clips, int index) {
+    private void playAt(byte[][] clips, int index, int waits) {
         if (stopped) return;
-        while (index < clips.length && clips[index] == null) index++;
         if (index >= clips.length) {
             listener.onDone();
+            return;
+        }
+        if (clips[index] == null) {
+            // The next piece is still being fetched; give it three seconds.
+            if (waits > 50) {
+                listener.onError("الصوت الأونلاين اتأخر");
+                return;
+            }
+            ui.postDelayed(() -> playAt(clips, index, waits + 1), 60);
             return;
         }
         final int next = index + 1;
@@ -206,7 +226,7 @@ public final class NeuralVoice {
             player.setOnCompletionListener(mp -> {
                 releasePlayer();
                 file.delete();
-                playAt(clips, next);
+                playAt(clips, next, 0);
             });
             player.setOnErrorListener((mp, what, extra) -> {
                 releasePlayer();

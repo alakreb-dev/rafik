@@ -55,6 +55,15 @@ public class RulesBrain implements BrainEngine {
         if (t.matches(".*(مين عملك|مين اللي عملك|مين طورك|مين مطورك|مين صاحبك|مين العقرب).*")) {
             return new Reply("من تطوير العقرب.", "happy");
         }
+        // Patterns are written in the normalised form the recogniser produces
+        // (ى -> ي, ة -> ه), which is what this text has already been through.
+        if (t.matches(".*(هيبقي ليكي جسم|هيبقي عندك جسم|عندك جسم|لكي جسم|هتكوني روبوت|"
+                + "انتي روبوت ولا تطبيق|هتبقي روبوت|هتبقي اله).*")) {
+            return new Reply(SelfState.aboutBody(), "happy");
+        }
+        if (t.matches(".*(بتشوفي|بتشوف|شايفة|عندك عين|بتصوري).*")) {
+            return new Reply(SelfState.aboutSenses(), "neutral");
+        }
         if (t.matches(".*(اسمك ايه|انتي مين|مين انتي|انتي مين).*")) {
             return new Reply(Persona.WHO, "happy");
         }
