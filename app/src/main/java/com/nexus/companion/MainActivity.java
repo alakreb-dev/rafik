@@ -78,6 +78,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         setContentView(root);
 
         goImmersive();
+        applyDebugStateFromIntent();
         reportMissed();
         startListeningService();
 
@@ -178,7 +179,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                     showError("التذكير اتسجل، بس من غير إشعارات مش هتشوفه.");
                 }
             }
-            face.setFaceState(FaceView.State.SPEAKING);
+            // The face changes at the reply beat and holds through the spoken
+            // response: the expression is tied to what he said, not to a drift.
+            face.setFaceState(expressionFor(reply.expression));
             speak(reply.text);
         });
     }
@@ -229,6 +232,30 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
                 ui.postDelayed(() -> face.setMouth(0.1f), 90);
             }
         });
+    }
+
+    private FaceView.State expressionFor(String expression) {
+        if (expression == null) return FaceView.State.LISTENING;
+        switch (expression) {
+            case "happy": return FaceView.State.CONTENT;
+            case "heart": return FaceView.State.HEART;
+            case "sad": return FaceView.State.SAD;
+            case "confused": return FaceView.State.CONFUSED;
+            case "annoyed": return FaceView.State.SKEPTICAL;
+            case "surprised": return FaceView.State.CONFUSED;
+            default: return FaceView.State.LISTENING;
+        }
+    }
+
+    /** adb: am start -n com.nexus.rafik/com.nexus.companion.MainActivity --es state HEART */
+    private void applyDebugStateFromIntent() {
+        String requested = getIntent() == null ? null : getIntent().getStringExtra("state");
+        if (requested == null) return;
+        try {
+            face.setFaceState(FaceView.State.valueOf(requested.toUpperCase(Locale.ROOT)));
+        } catch (IllegalArgumentException ignored) {
+            showError("مفيش حالة اسمها " + requested);
+        }
     }
 
     // -------------------------------------------------------------- failures

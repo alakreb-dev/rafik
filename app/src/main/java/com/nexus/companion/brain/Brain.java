@@ -73,11 +73,17 @@ public class Brain {
             return new Reply("بسمعك، برد عليك، بفكرك، وبفتكر اللي بتقوله. مش بشوف، "
                     + "ومش بفتح تطبيقات ولا ببعت رسايل.", "neutral");
         }
+        if (t.matches(".*(بحبك|حبيبي|انت شاطر).*")) {
+            return new Reply("ده كلام كبير عليّا. خليني أستاهله.", "heart");
+        }
+        if (t.matches(".*(اسف|معلش).*")) {
+            return new Reply("مفيش مشكلة. أنا هنا.", "sad");
+        }
         if (t.matches(".*(شكرا|تسلم).*")) return new Reply("العفو.", "happy");
         if (t.matches(".*(سلام|باي).*")) return new Reply("سلام. أنا هنا.", "neutral");
 
         return new Reply("مش فاهم قصدك بالظبط. أعرف الوقت والتاريخ، أفكرك بحاجة، "
-                + "وأقول نكتة. جرّب واحد من دول.", "neutral");
+                + "وأقول نكتة. جرّب واحد من دول.", "confused");
     }
 
     private Reply reminder(String t, String raw) {
