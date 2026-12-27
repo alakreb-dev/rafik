@@ -1,4 +1,4 @@
-# What ونيس can actually do on a phone
+# What نور can actually do on a phone
 
 Written before anything was built, so "can it do X?" is a fact with a source, not an intention. Each
 line names the API and what it costs in permissions. Four costs:

@@ -1,4 +1,4 @@
-# ونيس (Wanis)
+# نور (Nour)
 
 A face on the screen, continuous listening, reminders: a companion app. It is its own product with
 its own name, its own package and its own signing key.
@@ -35,7 +35,7 @@ Then align and sign with the release keystore, alias `wanis` - see `SIGNING.md`.
 
 ## The name
 
-This is ونيس. Its name, its package and its signing key are its own; no other product's name appears
+This is نور. Its name, its package and its signing key are its own; no other product's name appears
 in the app, its artefact name, its package, its label or its signature. The build
 enforces it: the `checkProductName` task scans the manifest, resources, page assets and Java sources
 and fails the build when the word appears. The release artefact is named from `versionName` by
@@ -46,7 +46,7 @@ ever had. See `SIGNING.md` for why it must never be replaced.
 
 ## Version history
 
-- **0.4.0** (versionCode 7) - the app is ونيس, package `com.wanis.app`, signed with its own key. The
+- **0.4.0** (versionCode 7) - the app is نور, package `com.wanis.app`, signed with its own key. The
   microphone is closed before it speaks so it cannot hear itself; one reply per turn; interrupting is
   a tap on the face; an Egyptian voice first, then any Arabic; short Egyptian replies. **Not launched
   on a device.**

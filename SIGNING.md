@@ -1,6 +1,6 @@
 # Signing
 
-ونيس is signed with its **own** key. It is not the key of any other product, and nothing else is
+نور is signed with its **own** key. It is not the key of any other product, and nothing else is
 signed with it.
 
 - Certificate subject: `CN=Wanis, C=EG` (no organisation: there is no second name in it)
@@ -18,7 +18,7 @@ certificate**, not the version number and not the package alone. A new key with 
 different identity: the phone refuses the update, and the only way forward is to uninstall, which
 wipes the app's reminders and its memory.
 
-So this key is the app's identity for as long as ونيس exists. It cannot be re-created - a keystore is
+So this key is the app's identity for as long as نور exists. It cannot be re-created - a keystore is
 random bytes, not something derived from a name - and it must be backed up somewhere that survives
 this machine. If it is lost, every future build is a new app to every phone that already has one.
 

@@ -6,6 +6,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import com.wanis.app.R;
 import android.net.Uri;
 import android.util.Log;
 
@@ -111,7 +112,7 @@ public class QueuedActionReceiver extends BroadcastReceiver {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         new ReminderScheduler(context).ensureChannel();
         Notification notification = new Notification.Builder(context, ReminderScheduler.CHANNEL_ID)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
+                .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle(title)
                 .setContentText("دوس عشان أكمّل")
                 .setAutoCancel(true)
