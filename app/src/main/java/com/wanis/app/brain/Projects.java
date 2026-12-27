@@ -25,8 +25,8 @@ public final class Projects {
         if (has(t, "بورتفوليو", "موقعك", "alakreb", "فيرسل", "vercel")) {
             return "موقعك الشخصي على جيت هاب بحساب alakreb-dev، وبيترفع على فيرسل.";
         }
-        // His own platform, by the name he calls it: the matcher is an input
-        // pattern and the reply names his project, not this app.
+        // His own platform, by the name he calls it: an input pattern, and a reply
+        // about his project - not this app's name.
         if (has(t, "نكسس", "nexus")) {   // name-gate: ok
             return "نكسس منصتك: API بمفاتيح ودعوات وبوت تليجرام، وفيه كمان المساعد الشخصي.";   // name-gate: ok
         }

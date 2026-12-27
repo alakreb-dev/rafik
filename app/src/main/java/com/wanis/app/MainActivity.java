@@ -9,8 +9,6 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
-import android.speech.tts.TextToSpeech;
-import android.speech.tts.UtteranceProgressListener;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -27,6 +25,7 @@ import com.wanis.app.brain.RulesBrain;
 import com.wanis.app.face.FaceView;
 import com.wanis.app.schedule.ReminderScheduler;
 import com.wanis.app.schedule.ReminderStore;
+import com.wanis.app.voice.Speech;
 
 import java.util.List;
 import java.util.Locale;
@@ -35,9 +34,12 @@ import java.util.Locale;
  * The app: a native face, native speech, native memory. No WebView, no HTML.
  *
  * Landscape, immersive, face only. It hears whenever it is open, answers once,
- * and while it is answering it is deaf - the phone's own speaker through a
- * recogniser with no echo cancellation is what cut 0.3.0 off after one syllable
- * and made it answer its own reply.
+ * and while it is answering it is deaf to the recogniser - the phone's own
+ * speaker through a recogniser with no echo cancellation is what cut 0.3.0 off
+ * after one syllable and made it answer its own reply.
+ *
+ * The voice is the neural Egyptian one when there is a network and the phone's
+ * own engine when there is not; nothing local depends on the network being there.
  *
  * NOT RUN ON A DEVICE. There is no emulator on the machine this was written on,
  * so every failure path here is a guess until he opens it - which is why the
@@ -47,8 +49,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private FaceView face;
     private TextView errorLayer;
-    private TextToSpeech tts;
-    private boolean ttsReady = false;
+    private Speech speech;
     private SpeechEngine engine;
     private final BrainEngine brain = new RulesBrain();
     private ReminderStore store;
@@ -65,11 +66,10 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     private long lastHeardAt = 0L;
     /** What we last said, so our own voice coming back is not a new turn. */
     private String lastSpokenKey = "";
-    /** The utterance id we are waiting on; a stale id must not end the new one. */
-    private String currentUtterance = null;
     /** The interruption path while the voice plays; null when this phone has none. */
     private BargeIn barge = null;
     private boolean bargeUnavailable = false;
+    private boolean toldNoArabicVoice = false;
 
     private static final long DEDUPE_WINDOW_MS = 3000;
     /** Quiet time after the voice stops before a new turn can start. */
@@ -77,28 +77,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private static final int REQ_MIC = 41;
     private static final int REQ_NOTIF = 42;
-
-    /**
-     * Registered once, at init. Registering it inside speak() (0.3.0) could miss
-     * onStart/onDone on a short reply and leave the app deaf forever.
-     */
-    private final UtteranceProgressListener progress = new UtteranceProgressListener() {
-        @Override public void onStart(String id) { }
-
-        @Override public void onDone(String id) { finishSpeaking(id); }
-
-        @Override public void onError(String id) { finishSpeaking(id); }
-
-        @Override public void onError(String id, int errorCode) {
-            android.util.Log.w("Wanees", "tts error " + errorCode + " on " + id);
-            finishSpeaking(id);
-        }
-
-        @Override public void onRangeStart(String id, int start, int end, int frame) {
-            ui.post(() -> face.setMouth(0.55f + (float) Math.random() * 0.35f));
-            ui.postDelayed(() -> face.setMouth(0.1f), 90);
-        }
-    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -119,15 +97,45 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         reportMissed();
         startListeningService();
 
-        tts = new TextToSpeech(this, status -> {
-            ttsReady = status == TextToSpeech.SUCCESS;
-            if (ttsReady) {
-                tts.setOnUtteranceProgressListener(progress);
-                applyVoice(language);
-            } else {
-                showError("مفيش صوت على الجهاز. هرد عليك بالكتابة بس.");
+        speech = new Speech(this, new Speech.Listener() {
+            @Override
+            public void onStart() {
+                ui.post(() -> {
+                    speaking = true;
+                    face.setFaceState(FaceView.State.SPEAKING);
+                    // The mic closes here, before a single sound is made.
+                    if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setSpeaking(true);
+                    startBargeIn();
+                });
+            }
+
+            @Override
+            public void onDone() {
+                ui.post(MainActivity.this::finishSpeaking);
+            }
+
+            @Override
+            public void onError(String why) {
+                ui.post(() -> {
+                    showError(why);
+                    finishSpeaking();
+                });
+            }
+
+            @Override
+            public void onVoice(String which) {
+                android.util.Log.i("Wanees", "voice: " + which);
+            }
+
+            @Override
+            public void onNoArabicVoice() {
+                if (toldNoArabicVoice) return;
+                toldNoArabicVoice = true;
+                ui.post(() -> showError("الموبايل مفيهوش صوت عربي، ومفيش نت للصوت الأونلاين. "
+                        + "هكتب الرد على الشاشة."));
             }
         });
+        speech.setLanguage(language);
 
         // Tapping the face is the one interruption that cannot misfire: it is
         // his finger, not a guess about what the microphone heard.
@@ -205,7 +213,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         if (heard.isEmpty()) return;
         if (result.languageTag != null && !result.languageTag.equals(language)) {
             language = result.languageTag;
-            if (ttsReady) applyVoice(language);
+            speech.setLanguage(language);
         }
 
         // One utterance must produce exactly one reply.
@@ -264,33 +272,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     // ----------------------------------------------------------------- voice
 
     /**
-     * Pick the best voice the engine actually has: exact ar-EG first, then any
-     * Arabic, then the engine default. Report what was chosen, because "the voice
-     * is bad" is usually "the phone has no Egyptian voice at all".
-     */
-    private void applyVoice(String tag) {
-        int result = tts.setLanguage(Locale.forLanguageTag(tag));
-        java.util.Set<Locale> available = tts.getAvailableLanguages();
-        String chosen = "الافتراضي";
-        if (available != null && !available.isEmpty()) {
-            Locale exact = null, arabic = null;
-            for (Locale l : available) {
-                String t = l.toLanguageTag().toLowerCase(Locale.ROOT);
-                if (t.equals("ar-eg")) exact = l;
-                else if (arabic == null && t.startsWith("ar")) arabic = l;
-            }
-            if (exact != null) { tts.setLanguage(exact); chosen = "ar-EG"; }
-            else if (arabic != null) { tts.setLanguage(arabic); chosen = arabic.toLanguageTag(); }
-        }
-        tts.setSpeechRate(0.92f);    // slightly slower reads Egyptian more naturally
-        tts.setPitch(1.0f);
-        if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-            showError("مفيش صوت عربي على الجهاز (الصوت المستخدم: " + chosen + "). "
-                    + "هتلاقي الكلام مكتوب بس مش مسموع.");
-        }
-    }
-
-    /**
      * Punctuation is for reading, not for speaking - and so is markdown. The
      * local brain never emits either, but a model-backed brain might, and a
      * spoken reply must never contain a symbol that only makes sense on screen.
@@ -307,29 +288,31 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private void speak(String text) {
         if (text == null || text.trim().isEmpty()) { finishTurn(); return; }
-        if (!ttsReady) {
-            face.setFaceState(FaceView.State.IDLE);
-            finishTurn();
-            return;
-        }
         lastSpokenKey = key(text);
-        speaking = true;
-        face.setFaceState(FaceView.State.SPEAKING);
-        // The mic closes here, before a single sound is made - not after.
-        if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setSpeaking(true);
+        speech.speak(forSpeech(text));
+    }
 
-        String id = "wanees-" + System.currentTimeMillis();
-        currentUtterance = id;
-        // One utterance, flushed: queuing a second would cut the first off.
-        int started = tts.speak(forSpeech(text), TextToSpeech.QUEUE_FLUSH, null, id);
-        if (started == TextToSpeech.ERROR) {
-            android.util.Log.w("Wanees", "tts refused the utterance");
-            finishSpeaking(id);
-            return;
-        }
-        // The recogniser is closed; a raw, echo-cancelled stream listens for him
-        // talking over the voice. Tapping the face works either way.
-        startBargeIn();
+    /** He tapped the face: stop mid-sentence, immediately, and go back to listening. */
+    private void stopSpeaking() {
+        speech.stop();
+    }
+
+    /** The voice ended (or failed). */
+    private void finishSpeaking() {
+        ui.post(() -> {
+            stopBargeIn();                     // release the microphone first
+            speaking = false;
+            if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setSpeaking(false);
+            face.setMouth(0);
+            face.setFaceState(FaceView.State.LISTENING);
+            // The turn stays locked through the settle window, so the speaker's
+            // tail cannot start a new one.
+            ui.postDelayed(this::finishTurn, SETTLE_AFTER_SPEECH_MS);
+        });
+    }
+
+    private void finishTurn() {
+        busy = false;
     }
 
     /**
@@ -367,33 +350,6 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         BargeIn b = barge;
         barge = null;
         b.stop();
-    }
-
-    /** He tapped the face: stop mid-sentence, immediately, and go back to listening. */
-    private void stopSpeaking() {
-        if (!speaking) return;
-        if (ttsReady) tts.stop();
-        finishSpeaking(currentUtterance);
-    }
-
-    /** The voice for this utterance ended (or failed). Only the live id counts. */
-    private void finishSpeaking(String id) {
-        if (id != null && currentUtterance != null && !id.equals(currentUtterance)) return;
-        currentUtterance = null;
-        ui.post(() -> {
-            stopBargeIn();                     // release the microphone first
-            speaking = false;
-            if (engine instanceof OnDeviceEngine) ((OnDeviceEngine) engine).setSpeaking(false);
-            face.setMouth(0);
-            face.setFaceState(FaceView.State.LISTENING);
-            // The turn stays locked through the settle window, so the speaker's
-            // tail cannot start a new one.
-            ui.postDelayed(this::finishTurn, SETTLE_AFTER_SPEECH_MS);
-        });
-    }
-
-    private void finishTurn() {
-        busy = false;
     }
 
     // ------------------------------------------------------- one reply only
@@ -552,7 +508,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     protected void onDestroy() {
         stopBargeIn();
         if (engine != null) engine.stop();
-        if (tts != null) { tts.stop(); tts.shutdown(); }
+        if (speech != null) speech.shutdown();
         super.onDestroy();
     }
 }
