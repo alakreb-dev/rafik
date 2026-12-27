@@ -243,6 +243,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     public void onFinal(SpeechEngine.Result result) {
         final String heard = result.text == null ? "" : result.text.trim();
         if (heard.isEmpty()) return;
+        // What the recogniser actually returned. The only way to tune the opening
+        // phrase against a recogniser with no Egyptian model: logcat, never screen.
+        android.util.Log.i("Nour", "heard: " + heard);
         if (result.languageTag != null && !result.languageTag.equals(language)) {
             language = result.languageTag;
             speech.setLanguage(language);
@@ -293,7 +296,7 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
             // The face changes at the reply beat and holds through the spoken
             // response: the expression is tied to what he said, not to a drift.
             face.setFaceState(expressionFor(reply.expression));
-            speak(reply.text);
+            speak(reply.text, reply.parts, styleFor(reply.expression));
         });
     }
 
@@ -328,9 +331,37 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
     }
 
     private void speak(String text) {
+        speak(text, null, "normal");
+    }
+
+    /**
+     * A reply may arrive in pieces (the pause after the opening line) and with a
+     * tone (the expression). Both go to the voice: the same words in the same
+     * voice for every mood is what makes an assistant sound like a machine.
+     */
+    private void speak(String text, String[] parts, String style) {
         if (text == null || text.trim().isEmpty()) { finishTurn(); return; }
         lastSpokenKey = key(text);
-        speech.speak(forSpeech(text));
+        if (parts != null && parts.length > 0) {
+            String[] clean = new String[parts.length];
+            for (int i = 0; i < parts.length; i++) clean[i] = forSpeech(parts[i]);
+            speech.speakParts(clean, style);
+        } else {
+            speech.speak(forSpeech(text), style);
+        }
+    }
+
+    /** The brain's expression, as a tone of voice. */
+    private static String styleFor(String expression) {
+        if (expression == null) return "normal";
+        switch (expression) {
+            case "happy": case "heart": return "warm";
+            case "annoyed": return "tease";
+            case "sad": return "calm";
+            case "confused": return "calm";
+            case "surprised": return "excited";
+            default: return "normal";
+        }
     }
 
     /** He tapped the face: stop mid-sentence, immediately, and go back to listening. */

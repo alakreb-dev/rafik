@@ -40,6 +40,12 @@ final class EdgeSpeech {
     }
 
     static byte[] synth(String text, String voice, int timeoutMs) throws IOException {
+        return synth(text, voice, timeoutMs, "-8%", "+0Hz");
+    }
+
+    /** rate like "+6%" or "-8%", pitch like "+2Hz". The voice's tone lives here. */
+    static byte[] synth(String text, String voice, int timeoutMs, String rate, String pitch)
+            throws IOException {
         String query = PATH
                 + "&ConnectionId=" + UUID.randomUUID().toString().replace("-", "")
                 + "&Sec-MS-GEC=" + EdgeGec.token()
@@ -63,7 +69,7 @@ final class EdgeSpeech {
             String lang = voice.length() >= 5 ? voice.substring(0, 5) : "ar-EG";
             String ssml = "<speak version='1.0' xmlns='http://www.w3.org/2001/10/synthesis'"
                     + " xml:lang='" + lang + "'><voice name='" + voice + "'>"
-                    + "<prosody pitch='+0Hz' rate='-8%' volume='+0%'>"
+                    + "<prosody pitch='" + pitch + "' rate='" + rate + "' volume='+0%'>"
                     + escape(text)
                     + "</prosody></voice></speak>";
             ws.sendText("X-RequestId:" + UUID.randomUUID().toString().replace("-", "") + "\r\n"

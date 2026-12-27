@@ -61,5 +61,15 @@ sed -i 's/"rafik\.memory\.v1"/"wanis.memory.v1"/; s/not a Rafik memory file/not 
 sed -i "s|$old_name|$new_name|g" demo/index.html demo/manifest.webmanifest demo/brain.js 2>/dev/null || true
 sed -i 's/Rafik’s launcher icon/The launcher icon/; s/Rafik'"'"'s launcher icon/The launcher icon/' app/src/main/res/drawable/ic_launcher_foreground.xml
 
+# 6. permissions the code uses structurally, which robot trees keep dropping.
+#    The build refuses to compile without them (checkPermissionsUsed), so this is
+#    the repair, not the guard.
+ensure_permission() {
+    grep -q "android.permission.$1" app/src/main/AndroidManifest.xml && return 0
+    sed -i "s|    <uses-permission android:name=\"android.permission.POST_NOTIFICATIONS\" />|&\n    <uses-permission android:name=\"android.permission.$1\" />|" app/src/main/AndroidManifest.xml
+}
+ensure_permission VIBRATE
+ensure_permission WRITE_SETTINGS
+
 echo "identity set: $new_pkg / $new_name"
 echo "now check: grep -rni 'nexus\\|rafik' app/src/main demo | grep -v '^Binary'"

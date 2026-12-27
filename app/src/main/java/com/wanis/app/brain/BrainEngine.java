@@ -23,14 +23,29 @@ public interface BrainEngine {
         public final String expression;
         public final long reminderAt;     // 0 when it is not a reminder
         public final String reminderText;
+        /**
+         * Optional split of the reply into separately spoken pieces, so a pause
+         * after the opening line is a real pause instead of a comma.
+         */
+        public final String[] parts;
 
-        public Reply(String text, String expression) { this(text, expression, 0L, null); }
+        public Reply(String text, String expression) { this(text, expression, 0L, null, null); }
 
         public Reply(String text, String expression, long reminderAt, String reminderText) {
+            this(text, expression, reminderAt, reminderText, null);
+        }
+
+        public Reply(String text, String expression, String[] parts) {
+            this(text, expression, 0L, null, parts);
+        }
+
+        private Reply(String text, String expression, long reminderAt, String reminderText,
+                      String[] parts) {
             this.text = text;
             this.expression = expression;
             this.reminderAt = reminderAt;
             this.reminderText = reminderText;
+            this.parts = parts;
         }
     }
 

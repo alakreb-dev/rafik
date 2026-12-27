@@ -38,7 +38,7 @@ public final class Speech {
     private String language = "ar-EG";
     private boolean speaking = false;
     private boolean fellBack = false;
-    private String currentText = null;
+    private String[] currentParts = null;
 
     public Speech(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -66,10 +66,10 @@ public final class Speech {
 
             @Override public void onError(String why) {
                 // The online voice failed: say the same thing with the phone.
-                if (currentText != null && !fellBack) {
+                if (currentParts != null && !fellBack) {
                     fellBack = true;
                     speaking = false;
-                    phone.speak(currentText);
+                    phone.speakParts(currentParts);
                     return;
                 }
                 finishSpeaking();
@@ -91,7 +91,7 @@ public final class Speech {
     private void finishSpeaking() {
         if (!speaking) return;
         speaking = false;
-        currentText = null;
+        currentParts = null;
         listener.onDone();
     }
 
@@ -111,15 +111,29 @@ public final class Speech {
 
     /** Speaks, choosing the best voice this moment allows. */
     public void speak(String text) {
+        speak(text, "normal");
+    }
+
+    public void speak(String text, String style) {
         if (text == null || text.trim().isEmpty()) return;
-        currentText = text;
+        speakParts(new String[]{text}, style);
+    }
+
+    /**
+     * Several pieces in one reply: the pause after an opening line, and the tone
+     * the expression asked for. The phone engine queues them; the neural one
+     * fetches each and plays them back to back.
+     */
+    public void speakParts(String[] parts, String style) {
+        if (parts == null || parts.length == 0) return;
+        currentParts = parts;
         fellBack = false;
         speaking = false;
         if (online()) {
-            neural.speak(text);
+            neural.speak(parts, style);
         } else {
             listener.onVoice("phone:offline");
-            phone.speak(text);
+            phone.speakParts(parts);
         }
     }
 
@@ -139,7 +153,7 @@ public final class Speech {
             speaking = false;
             listener.onDone();
         }
-        currentText = null;
+        currentParts = null;
     }
 
     public void shutdown() {

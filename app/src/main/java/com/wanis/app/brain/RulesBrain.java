@@ -30,6 +30,13 @@ public class RulesBrain implements BrainEngine {
         String t = normalize(raw);
         if (t.isEmpty()) return new Reply("مسمعتش. قول تاني.", "neutral");
 
+        // His opening line. The recogniser will mangle it, so this matches the
+        // distinctive words and the shape of the sentence, not the exact string.
+        if (isIntroPhrase(t)) {
+            return new Reply(Persona.INTRO_FULL, "happy",
+                    new String[]{Persona.INTRO_OPEN, Persona.INTRO_REST});
+        }
+
         if (t.matches(".*(ازيك|عامله ايه|عامل ايه|اخبارك|اهلا|صباح الخير|مساء الخير).*")) {
             String who = userName == null ? "" : " يا " + userName;
             return new Reply("أهلاً" + who + ".", "happy");
@@ -41,11 +48,12 @@ public class RulesBrain implements BrainEngine {
                 return new Reply("تشرفنا يا " + userName + ". هفتكرها.", "happy");
             }
         }
-        if (t.matches(".*(مين عملك|مين اللي عملك|مين طورك|مين صاحبك).*")) {
-            return new Reply("عبد الرحمن رضا عملني. أنا نور، جزء من نكسس.", "heart");
+        // His real name only when asked for it explicitly; otherwise العقرب.
+        if (t.matches(".*(اسمه الحقيقي|الاسم الحقيقي|مين عبد الرحمن|عبد الرحمن رضا مين|اسم العقرب الحقيقي).*")) {
+            return new Reply("عبد الرحمن رضا. ده الاسم الحقيقي.", "neutral");
         }
-        if (t.matches(".*(مين عبد الرحمن|مين صاحب المشروع|مين مطورك).*")) {
-            return new Reply("عبد الرحمن رضا، مطور مصري، وهو اللي عملني.", "neutral");
+        if (t.matches(".*(مين عملك|مين اللي عملك|مين طورك|مين مطورك|مين صاحبك|مين العقرب).*")) {
+            return new Reply("من تطوير العقرب.", "happy");
         }
         if (t.matches(".*(اسمك ايه|انتي مين|مين انتي|انتي مين).*")) {
             return new Reply(Persona.WHO, "happy");
@@ -81,6 +89,19 @@ public class RulesBrain implements BrainEngine {
         if (project != null) return new Reply(project, "neutral");
 
         return new Reply("مسمعتش كويس. قول تاني.", "confused");
+    }
+
+    /**
+     * "مش كل اللي بيتكلم بيفهم" - and the versions the recogniser turns it into.
+     * Two distinctive words plus a short utterance is enough; a long sentence that
+     * happens to contain them is a conversation, not the phrase.
+     */
+    private static boolean isIntroPhrase(String t) {
+        String flat = t.replace("?", "").replace("!", "").replace(".", "").trim();
+        boolean talks = flat.contains("بيتكلم") || flat.contains("بتكلم") || flat.contains("بنتكلم");
+        boolean understands = flat.contains("بيفهم") || flat.contains("بفهم") || flat.contains("يفهم");
+        if (!talks || !understands) return false;
+        return flat.length() <= 45;
     }
 
     private Reply reminder(String t, String raw) {

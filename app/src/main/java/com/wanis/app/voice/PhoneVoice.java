@@ -34,6 +34,7 @@ public final class PhoneVoice {
     private TextToSpeech tts;
     private boolean ready = false;
     private String currentUtterance = null;
+    private int partsLeft = 0;
     private String languageTag = "ar-EG";
     private boolean reported = false;
 
@@ -104,22 +105,43 @@ public final class PhoneVoice {
     }
 
     public void speak(String text) {
-        if (!ready || text == null || text.trim().isEmpty()) {
+        speakParts(new String[]{text});
+    }
+
+    /**
+     * Several pieces, queued in order: the engine keeps them back to back, which
+     * is what makes the pause after an opening line a pause rather than a comma.
+     */
+    public void speakParts(String[] parts) {
+        if (!ready || parts == null || parts.length == 0
+                || parts[0] == null || parts[0].trim().isEmpty()) {
             listener.onError("مفيش صوت على الجهاز");
             return;
         }
-        String id = "phone-" + System.currentTimeMillis();
-        currentUtterance = id;
+        String base = "phone-" + System.currentTimeMillis();
+        currentUtterance = base;
+        partsLeft = parts.length;
         listener.onStart();
-        int started = tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id);
-        if (started == TextToSpeech.ERROR) {
+        for (int i = 0; i < parts.length; i++) {
+            if (parts[i] == null || parts[i].trim().isEmpty()) { partsLeft--; continue; }
+            int queue = i == 0 ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD;
+            int started = tts.speak(parts[i], queue, null, base + "-" + i);
+            if (started == TextToSpeech.ERROR) {
+                currentUtterance = null;
+                listener.onError("الصوت رفض الكلام");
+                return;
+            }
+        }
+        if (partsLeft <= 0) {
             currentUtterance = null;
-            listener.onError("الصوت رفض الكلام");
+            listener.onDone();
         }
     }
 
     private void finish(String id) {
-        if (id != null && currentUtterance != null && !id.equals(currentUtterance)) return;
+        if (id != null && currentUtterance != null && !id.startsWith(currentUtterance)) return;
+        partsLeft--;
+        if (partsLeft > 0) return;
         currentUtterance = null;
         ui.post(listener::onDone);
     }

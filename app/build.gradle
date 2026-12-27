@@ -10,8 +10,8 @@ android {
         applicationId "com.wanis.app"
         minSdk 26
         targetSdk 34
-        versionCode 12
-        versionName "0.9.0"
+        versionCode 13
+        versionName "1.0.0"
     }
 
     compileOptions {
@@ -178,3 +178,27 @@ tasks.register('checkPermissionsUsed') {
     }
 }
 tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn tasks.named('checkPermissionsUsed') }
+
+// ------------------------------------------------------- one version, two forms
+//
+// The APK carries versionName (1.0.0); she says it as V1.0. That mapping lives in
+// Persona.spokenVersion(), which reads BuildConfig.VERSION_NAME. This task fails the
+// build if a version is written out by hand anywhere in the code, because a second
+// copy is a copy that drifts.
+tasks.register('checkSpokenVersion') {
+    def java = fileTree('src/main/java').files.findAll { it.name.endsWith('.java') }
+    inputs.files(java).withPathSensitivity(PathSensitivity.RELATIVE)
+    doLast {
+        def problems = []
+        java.each { f ->
+            f.eachLine { line ->
+                if (line =~ /"V\d+(\.\d+)?"/) problems << "${f.name}: ${line.trim()}"
+            }
+        }
+        if (!problems.isEmpty()) {
+            throw new GradleException("The version she says comes from versionName, not by hand:\n - "
+                    + problems.join("\n - "))
+        }
+    }
+}
+tasks.matching { it.name == 'preBuild' }.configureEach { dependsOn tasks.named('checkSpokenVersion') }
