@@ -44,6 +44,15 @@ public class FaceView extends View {
     private static final int CYAN = 0xFF3FE3FF;
     /** Backstop only: the app puts her to sleep on silence. This catches a stuck turn. */
     private static final long SLEEP_AFTER_MS = 15000;
+    /**
+     * The glow, and the only number that controls it. He said the lighting was
+     * too much, so the colour stays strong and the spread is cut: this is one
+     * soft rim a couple of pixels past the eye, with no second pass and no halo.
+     *
+     * 0 is no glow at all, 1 is what he has now, 1.5 would be the old look. If it
+     * is still too much, lower this single number; nothing else needs touching.
+     */
+    private static final float GLOW = 1.0f;
     /** About 13 breaths a minute: slow enough to read as resting, not as frozen. */
     private static final float BREATH_PERIOD_MS = 4600f;
     /**
@@ -227,9 +236,10 @@ public class FaceView extends View {
                 path.quadTo(ex, ey + 5 * s, ex + ew / 2, ey);
                 canvas.drawPath(path, paint);
             } else {
-                // the bloom is drawn, not shadowed: no layer type, no blend mode
-                drawBloom(canvas, ex, ey, ew, ehSide, radius, 2.6f, 16);
-                drawBloom(canvas, ex, ey, ew, ehSide, radius, 1.5f, 26);
+                // the bloom is drawn, not shadowed: no layer type, no blend mode.
+                // One tight pass, because a second wider one is what he called
+                // too much lighting.
+                drawBloom(canvas, ex, ey, ew, ehSide, radius, 1f + 0.18f * GLOW, 10f * GLOW);
                 paint.setStyle(Paint.Style.FILL);
                 rect.set(ex - ew / 2, ey - ehSide / 2, ex + ew / 2, ey + ehSide / 2);
                 canvas.drawRoundRect(rect, Math.min(radius, ehSide / 2), Math.min(radius, ehSide / 2), paint);
@@ -260,11 +270,12 @@ public class FaceView extends View {
 
     /** One soft pass around an eye. Alpha only, so it behaves the same on every layer. */
     private void drawBloom(Canvas canvas, float ex, float ey, float ew, float eh,
-                           float radius, float spread, int alpha) {
+                           float radius, float spread, float alpha) {
+        if (alpha <= 0.5f) return;                 // GLOW at zero means no bloom at all
         int previous = paint.getAlpha();
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(CYAN);
-        paint.setAlpha((int) (alpha * (0.5f + glow)));
+        paint.setAlpha((int) (alpha * (0.4f + glow)));
         float bx = ew * spread / 2f;
         float by = Math.max(eh, 12) * spread / 2f;
         rect.set(ex - bx, ey - by, ex + bx, ey + by);

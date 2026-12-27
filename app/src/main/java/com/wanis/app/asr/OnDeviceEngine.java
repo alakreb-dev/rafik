@@ -32,7 +32,8 @@ import java.util.ArrayList;
  */
 public class OnDeviceEngine implements SpeechEngine {
 
-    private static final long RESTART_DELAY_MS = 250;
+    /** Only used when an immediate restart is refused; the normal path is zero wait. */
+    private static final long RESTART_DELAY_MS = 120;
     /**
      * Endpointing, chosen rather than inherited. The defaults cut him off in the
      * middle of a sentence on this phone, and the second number is what decides
@@ -43,8 +44,8 @@ public class OnDeviceEngine implements SpeechEngine {
     private static final int MINIMUM_LENGTH_MS = 1000;
     /** Below this the ear is guessing, and she should say what she heard. */
     public static final float UNSURE_CONFIDENCE = 0.30f;
-    /** Silence required after the voice ends before the mic opens again. */
-    private static final long SETTLE_AFTER_SPEECH_MS = 500;
+    /** Silence required after her voice ends before the mic opens again: the tail guard. */
+    private static final long SETTLE_AFTER_SPEECH_MS = 300;
 
     private final Handler ui = new Handler(Looper.getMainLooper());
     private SpeechRecognizer recognizer;
@@ -106,7 +107,12 @@ public class OnDeviceEngine implements SpeechEngine {
             public void onResults(Bundle results) {
                 listening = false;
                 if (speaking) return;              // should not happen; belt and braces
-                if (emitted) { ui.postDelayed(restart, RESTART_DELAY_MS); return; }
+                // The session ends at every final result. Start the next one before
+                // anything else, so the gap where his speech is lost is as close to
+                // zero as the API allows. This is the difference between a
+                // walkie-talkie and a conversation.
+                restartNow();
+                if (emitted) return;
                 emitted = true;                    // one session, one final, one reply
                 ArrayList<String> texts = results == null ? null
                         : results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
@@ -119,7 +125,6 @@ public class OnDeviceEngine implements SpeechEngine {
                 } else {
                     emit(results, true);
                 }
-                ui.postDelayed(restart, RESTART_DELAY_MS);
             }
 
             public void onError(int error) {
@@ -128,15 +133,18 @@ public class OnDeviceEngine implements SpeechEngine {
                 // These are the ordinary sounds of a looping recogniser - a
                 // quiet room, a cancelled session, a busy service - and must
                 // never reach the screen as an error.
+                // A quiet room, a finished utterance, a busy service: these are the
+                // ordinary sounds of a looping recogniser, and the conversation
+                // continues without a word about them.
                 if (error == SpeechRecognizer.ERROR_NO_MATCH
                         || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT
                         || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
                         || error == SpeechRecognizer.ERROR_CLIENT) {
-                    ui.postDelayed(restart, error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY ? 700 : RESTART_DELAY_MS);
+                    restartNow();
                     return;
                 }
                 if (listener != null) listener.onError(describeError(error));
-                ui.postDelayed(restart, 800);
+                restartNow();
             }
         });
     }
@@ -173,6 +181,22 @@ public class OnDeviceEngine implements SpeechEngine {
             listening = false;
             if (listener != null) listener.onError("الاستماع وقف. هجرب تاني.");
             ui.postDelayed(restart, 1500);
+        }
+    }
+
+    /**
+     * The next session, started here and now. Called from inside the recogniser's
+     * own callbacks on the main thread; if the service is not ready for it yet,
+     * the short fallback timer picks it up rather than losing the turn.
+     */
+    private void restartNow() {
+        ui.removeCallbacks(restart);
+        if (!running || speaking) return;
+        listening = false;
+        try {
+            startListening();
+        } catch (RuntimeException busy) {
+            ui.postDelayed(restart, RESTART_DELAY_MS);
         }
     }
 
