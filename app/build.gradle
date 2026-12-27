@@ -3,15 +3,15 @@ plugins {
 }
 
 android {
-    namespace 'com.nexus.companion'
+    namespace 'com.wanis.app'
     compileSdk 34
 
     defaultConfig {
-        applicationId "com.nexus.rafik"
+        applicationId "com.wanis.app"
         minSdk 26
         targetSdk 34
-        versionCode 6
-        versionName "0.3.1"
+        versionCode 7
+        versionName "0.4.0"
     }
 
     compileOptions {
@@ -62,7 +62,7 @@ dependencies {
 // sources (which is where a log line would be). The demo page lives outside the
 // app now (repo root `demo/`), so it is not part of this product's artefact.
 tasks.register('checkProductName') {
-    def banned = ['unlocker']
+    def banned = ['unlocker', 'nexus', 'rafik']
     def sources = [file('src/main/AndroidManifest.xml'), file('src/main/res'),
                    file('src/main/java')]
     inputs.files(sources)

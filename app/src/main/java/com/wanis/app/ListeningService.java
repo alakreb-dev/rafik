@@ -1,4 +1,4 @@
-package com.nexus.companion;
+package com.wanis.app;
 
 import android.app.Notification;
 import android.app.PendingIntent;
@@ -8,7 +8,7 @@ import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
-import com.nexus.companion.schedule.ReminderScheduler;
+import com.wanis.app.schedule.ReminderScheduler;
 
 /**
  * Keeps the microphone open while the app runs, so the face hears him without a
@@ -20,8 +20,8 @@ import com.nexus.companion.schedule.ReminderScheduler;
  */
 public class ListeningService extends Service {
 
-    public static final String ACTION_START = "com.nexus.companion.LISTEN_START";
-    public static final String ACTION_STOP = "com.nexus.companion.LISTEN_STOP";
+    public static final String ACTION_START = "com.wanis.app.LISTEN_START";
+    public static final String ACTION_STOP = "com.wanis.app.LISTEN_STOP";
     private static final int NOTIFICATION_ID = 41;
 
     @Override
@@ -39,7 +39,7 @@ public class ListeningService extends Service {
         new ReminderScheduler(this).ensureChannel();
 
         Intent open = new Intent();
-        open.setClassName(this, "com.nexus.companion.MainActivity");
+        open.setClassName(this, "com.wanis.app.MainActivity");
         PendingIntent openPending = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
@@ -49,7 +49,7 @@ public class ListeningService extends Service {
 
         Notification notification = new Notification.Builder(this, ReminderScheduler.CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("الرفيق بيسمعك")
+                .setContentTitle("ونيس بيسمعك")
                 .setContentText("المايك مفتوح طول ما هو شغال — دوس تقفله")
                 .setOngoing(true)
                 .setContentIntent(openPending)

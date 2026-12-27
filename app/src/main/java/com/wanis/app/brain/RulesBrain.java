@@ -1,4 +1,4 @@
-package com.nexus.companion.brain;
+package com.wanis.app.brain;
 
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -11,23 +11,7 @@ import java.util.regex.Pattern;
  * answers what it actually knows and says so when it does not understand. No
  * network call, ever.
  */
-public class Brain {
-
-    public static class Reply {
-        public final String text;
-        public final String expression;   // neutral | happy | annoyed | surprised
-        public final long reminderAt;     // 0 when it is not a reminder
-        public final String reminderText;
-
-        Reply(String text, String expression) { this(text, expression, 0L, null); }
-
-        Reply(String text, String expression, long reminderAt, String reminderText) {
-            this.text = text;
-            this.expression = expression;
-            this.reminderAt = reminderAt;
-            this.reminderText = reminderText;
-        }
-    }
+public class RulesBrain implements BrainEngine {
 
     private static final Pattern MINUTES =
             Pattern.compile("بعد\\s+(\\d{1,3})\\s*(دقيق|دقايق|دقيقتين)");
@@ -38,21 +22,21 @@ public class Brain {
 
     public Reply reply(String raw) {
         String t = normalize(raw);
-        if (t.isEmpty()) return new Reply("معلش، مسمعتش حاجة.", "neutral");
+        if (t.isEmpty()) return new Reply("مسمعتش. قول تاني.", "neutral");
 
         if (t.matches(".*(ازيك|عامل ايه|اخبارك|اهلا|صباح الخير|مساء الخير).*")) {
             String who = userName == null ? "" : " يا " + userName;
-            return new Reply("أهلاً" + who + ". أنا سامعك.", "happy");
+            return new Reply("أهلاً" + who + ".", "happy");
         }
         if (t.matches(".*اسمي\\s+(.+)")) {
             Matcher m = Pattern.compile("اسمي\\s+(.+)").matcher(t);
             if (m.find()) {
                 userName = m.group(1).trim();
-                return new Reply("تشرفنا يا " + userName + ".", "happy");
+                return new Reply("تشرفنا يا " + userName + ". هفتكرها.", "happy");
             }
         }
         if (t.matches(".*(اسمك ايه|انت مين).*")) {
-            return new Reply("أنا رفيق. وش على الشاشة، بسمعك وأرد عليك.", "happy");
+            return new Reply("أنا ونيس. وش على الشاشة، وبسمعك.", "happy");
         }
         if (t.matches(".*(الساعه|الوقت).*")) {
             String time = new SimpleDateFormat("h:mm a", Locale.forLanguageTag("ar-EG")).format(new Date());
@@ -66,24 +50,22 @@ public class Brain {
             return reminder(t, raw);
         }
         if (t.matches(".*(نكته|ضحكني).*")) {
-            return new Reply("مرة واحد بخيل دخل مطعم، قال للجرسون: الحساب لو سمحت. "
+            return new Reply("واحد بخيل دخل مطعم قال للجرسون: الحساب. "
                     + "الجرسون قاله: إنت لسه ما طلبتش. قاله: عشان كده بسأل.", "happy");
         }
         if (t.matches(".*(بتعمل ايه|تعرف تعمل ايه).*")) {
-            return new Reply("بسمعك، برد عليك، بفكرك، وبفتكر اللي بتقوله. مش بشوف، "
-                    + "ومش بفتح تطبيقات ولا ببعت رسايل.", "neutral");
+            return new Reply("بسمعك وبفكرك. مش بشوف، ومش بفتح تطبيقات.", "neutral");
         }
         if (t.matches(".*(بحبك|حبيبي|انت شاطر).*")) {
-            return new Reply("ده كلام كبير عليّا. خليني أستاهله.", "heart");
+            return new Reply("ده كلام كبير عليّا.", "heart");
         }
         if (t.matches(".*(اسف|معلش).*")) {
-            return new Reply("مفيش مشكلة. أنا هنا.", "sad");
+            return new Reply("معلش، حصل خير.", "sad");
         }
         if (t.matches(".*(شكرا|تسلم).*")) return new Reply("العفو.", "happy");
-        if (t.matches(".*(سلام|باي).*")) return new Reply("سلام. أنا هنا.", "neutral");
+        if (t.matches(".*(سلام|باي).*")) return new Reply("سلام. هسيب الشاشة منورة.", "neutral");
 
-        return new Reply("مش فاهم قصدك بالظبط. أعرف الوقت والتاريخ، أفكرك بحاجة، "
-                + "وأقول نكتة. جرّب واحد من دول.", "confused");
+        return new Reply("مش فاهمك. أعرف الوقت، أفكرك، وأقول نكتة.", "confused");
     }
 
     private Reply reminder(String t, String raw) {
@@ -99,7 +81,7 @@ public class Brain {
             long at = System.currentTimeMillis() + n * 3600000L;
             return new Reply("تمام، هفكرك بعد " + n + " ساعة. " + clock(at), "happy", at, raw);
         }
-        return new Reply("قولي بعد قد إيه: مثلاً «فكرني بعد ١٠ دقايق».", "neutral");
+        return new Reply("بعد قد إيه؟ قول: فكرني بعد ١٠ دقايق.", "neutral");
     }
 
     private String clock(long at) {

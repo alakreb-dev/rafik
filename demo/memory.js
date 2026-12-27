@@ -9,7 +9,7 @@
  * assistant. Nothing leaves the phone.
  */
 
-const KEY = "rafik.memory.v1";
+const KEY = "wanis.memory.v1";
 const MAX_FACTS = 500;
 const MAX_EVENTS = 200;
 
@@ -141,7 +141,7 @@ export class Memory {
 
   import(json) {
     const parsed = JSON.parse(json);
-    if (!parsed || parsed.version !== 1) throw new Error("not a Rafik memory file");
+    if (!parsed || parsed.version !== 1) throw new Error("not a wanis memory file");
     this.data = { ...emptyStore(), ...parsed };
     this.save();
     return this.data.facts.length + this.data.reminders.length;

@@ -26,11 +26,11 @@ unsigned=app/build/outputs/apk/release/app-release-unsigned.apk
 "$bt/zipalign" -f -p 4 "$unsigned" "$out/aligned.apk"
 # --ks-pass file: once, never --key-pass with the same file (that exhausts it).
 "$bt/apksigner" sign --ks "$NEXUS_KS" --ks-key-alias rafik \
-    --ks-pass "file:$NEXUS_KS_PASS_FILE" --out "$out/Rafik-$version.apk" "$out/aligned.apk"
+    --ks-pass "file:$NEXUS_KS_PASS_FILE" --out "$out/Wanis-$version.apk" "$out/aligned.apk"
 rm -f "$out/aligned.apk"
 
-"$bt/apksigner" verify --print-certs "$out/Rafik-$version.apk" | head -3
-"$bt/aapt2" dump badging "$out/Rafik-$version.apk" \
+"$bt/apksigner" verify --print-certs "$out/Wanis-$version.apk" | head -3
+"$bt/aapt2" dump badging "$out/Wanis-$version.apk" \
     | grep -E "^package|application-label|launchable-activity"
-sha256sum "$out/Rafik-$version.apk"
-stat -c '%s bytes' "$out/Rafik-$version.apk"
+sha256sum "$out/Wanis-$version.apk"
+stat -c '%s bytes' "$out/Wanis-$version.apk"

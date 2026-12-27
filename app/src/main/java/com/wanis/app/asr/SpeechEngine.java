@@ -1,4 +1,4 @@
-package com.nexus.companion.asr;
+package com.wanis.app.asr;
 
 import android.content.Context;
 import android.os.Build;

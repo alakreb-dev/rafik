@@ -1,4 +1,4 @@
-package com.nexus.companion.schedule;
+package com.wanis.app.schedule;
 
 import android.app.AlarmManager;
 import android.app.NotificationChannel;
@@ -25,7 +25,7 @@ import android.provider.Settings;
  */
 public class ReminderScheduler {
 
-    public static final String CHANNEL_ID = "rafik.reminders";
+    public static final String CHANNEL_ID = "wanis.reminders";
 
     public enum Result { SCHEDULED, NEEDS_EXACT_ALARM_PERMISSION, NEEDS_NOTIFICATIONS, FAILED }
 
@@ -96,14 +96,14 @@ public class ReminderScheduler {
         intent.setAction(ReminderReceiver.ACTION_FIRE);
         intent.putExtra(ReminderReceiver.EXTRA_ID, id);
         intent.putExtra(ReminderReceiver.EXTRA_TEXT, text);
-        intent.setData(Uri.parse("rafik://reminder/" + id));
+        intent.setData(Uri.parse("wanis://reminder/" + id));
         return PendingIntent.getBroadcast(context, id.hashCode(), intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
     private PendingIntent showIntent(ReminderStore.Reminder reminder) {
         Intent intent = new Intent();
-        intent.setClassName(context, "com.nexus.companion.MainActivity");
+        intent.setClassName(context, "com.wanis.app.MainActivity");
         intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         intent.putExtra(ReminderReceiver.EXTRA_ID, reminder.id);
         return PendingIntent.getActivity(context, reminder.id.hashCode() + 1, intent,

@@ -1,4 +1,4 @@
-package com.nexus.companion.schedule;
+package com.wanis.app.schedule;
 
 import android.content.BroadcastReceiver;
 import android.content.Context;

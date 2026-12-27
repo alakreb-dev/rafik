@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">الرفيق</string>
+    <string name="app_name">ونيس</string>
     <string name="miui_title">خطوتين في الموبايل عشان التذكير يشتغل</string>
     <string name="miui_body">شاومي بيقفل التطبيق في الخلفية لوحده، والتذكير مش هيوصل. افتح الإعدادات دي مرة واحدة:</string>
-    <string name="miui_step1">١. Autostart: الإعدادات ← التطبيقات ← إدارة التطبيقات ← الرفيق ← التشغيل التلقائي (فعّله)</string>
-    <string name="miui_step2">٢. البطارية: الإعدادات ← التطبيقات ← الرفيق ← توفير الطاقة ← بدون قيود</string>
+    <string name="miui_step1">١. Autostart: الإعدادات ← التطبيقات ← إدارة التطبيقات ← ونيس ← التشغيل التلقائي (فعّله)</string>
+    <string name="miui_step2">٢. البطارية: الإعدادات ← التطبيقات ← ونيس ← توفير الطاقة ← بدون قيود</string>
     <string name="miui_open">افتح إعدادات التطبيق</string>
     <string name="miui_done">تمام، عملتها</string>
 </resources>

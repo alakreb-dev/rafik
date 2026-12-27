@@ -1,4 +1,4 @@
-package com.nexus.companion.face;
+package com.wanis.app.face;
 
 import android.content.Context;
 import android.graphics.Canvas;
@@ -79,8 +79,6 @@ public class FaceView extends View {
 
     private void init() {
         setBackgroundColor(Color.BLACK);
-        // setShadowLayer on shapes needs a software layer; the glow is the point.
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
         paint.setColor(CYAN);
         paint.setStyle(Paint.Style.FILL);
     }
@@ -181,7 +179,6 @@ public class FaceView extends View {
 
             canvas.save();
             canvas.rotate(tilt + side * (state == State.SKEPTICAL ? 8f : 0f), ex, ey);
-            paint.setShadowLayer(6 + 12 * glow, 0, 0, CYAN);
 
             if (heart > 0.5f) {
                 drawHeart(canvas, ex, ey, ew * 0.62f);
@@ -213,6 +210,9 @@ public class FaceView extends View {
                 path.quadTo(ex, ey + 5 * s, ex + ew / 2, ey);
                 canvas.drawPath(path, paint);
             } else {
+                // the bloom is drawn, not shadowed: no layer type, no blend mode
+                drawBloom(canvas, ex, ey, ew, ehSide, radius, 2.6f, 16);
+                drawBloom(canvas, ex, ey, ew, ehSide, radius, 1.5f, 26);
                 paint.setStyle(Paint.Style.FILL);
                 rect.set(ex - ew / 2, ey - ehSide / 2, ex + ew / 2, ey + ehSide / 2);
                 canvas.drawRoundRect(rect, Math.min(radius, ehSide / 2), Math.min(radius, ehSide / 2), paint);
@@ -241,6 +241,20 @@ public class FaceView extends View {
         else postInvalidateDelayed(40);
     }
 
+    /** One soft pass around an eye. Alpha only, so it behaves the same on every layer. */
+    private void drawBloom(Canvas canvas, float ex, float ey, float ew, float eh,
+                           float radius, float spread, int alpha) {
+        int previous = paint.getAlpha();
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(CYAN);
+        paint.setAlpha((int) (alpha * (0.5f + glow)));
+        float bx = ew * spread / 2f;
+        float by = Math.max(eh, 12) * spread / 2f;
+        rect.set(ex - bx, ey - by, ex + bx, ey + by);
+        canvas.drawRoundRect(rect, radius * spread, radius * spread, paint);
+        paint.setAlpha(previous);
+    }
+
     private void drawHeart(Canvas canvas, float cx, float cy, float r) {
         paint.setStyle(Paint.Style.FILL);
         path.reset();
@@ -257,7 +271,6 @@ public class FaceView extends View {
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(3.5f * s);
         paint.setAlpha((int) (255 * alpha));
-        paint.setShadowLayer(0, 0, 0, CYAN);
         float r = baseW * 0.62f;
         for (int side = -1; side <= 1; side += 2) {
             float ex = cx + side * gap * 0.5f + lookX;
@@ -273,7 +286,6 @@ public class FaceView extends View {
     private void drawMouth(Canvas canvas, float cx, float cy, float s, long now) {
         float my = cy + 108 * s;
         paint.setStyle(Paint.Style.FILL);
-        paint.setShadowLayer(6 + 8 * glow, 0, 0, CYAN);
 
         if (state == State.SPEAKING) {
             float mh = Math.max(3 * s, 30 * s * Math.max(speakOpen, 0.1f));
@@ -310,7 +322,6 @@ public class FaceView extends View {
         paint.setStyle(Paint.Style.FILL);
         paint.setTextAlign(Paint.Align.CENTER);
         paint.setTextSize(28 * s);
-        paint.setShadowLayer(0, 0, 0, CYAN);
         for (int i = 0; i < 3; i++) {
             float t = ((now % 4200) / 1400f + i * 0.33f) % 1f;
             paint.setAlpha((int) (255 * Math.max(0f, (1 - t) * zzz)));

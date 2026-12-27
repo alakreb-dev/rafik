@@ -1,4 +1,4 @@
-package com.nexus.companion.schedule;
+package com.wanis.app.schedule;
 
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -6,7 +6,7 @@ import android.app.PendingIntent;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
-import com.nexus.companion.R;
+import com.wanis.app.R;
 
 /**
  * Fires when the system delivers a reminder: app closed, phone in his pocket,
@@ -14,7 +14,7 @@ import com.nexus.companion.R;
  */
 public class ReminderReceiver extends BroadcastReceiver {
 
-    public static final String ACTION_FIRE = "com.nexus.companion.REMINDER_FIRE";
+    public static final String ACTION_FIRE = "com.wanis.app.REMINDER_FIRE";
     public static final String EXTRA_ID = "reminder_id";
     public static final String EXTRA_TEXT = "reminder_text";
 
@@ -32,7 +32,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         scheduler.ensureChannel();
 
         Intent open = new Intent();
-        open.setClassName(context, "com.nexus.companion.MainActivity");
+        open.setClassName(context, "com.wanis.app.MainActivity");
         open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         open.putExtra(EXTRA_ID, id);
         PendingIntent openPending = PendingIntent.getActivity(context, id.hashCode(), open,

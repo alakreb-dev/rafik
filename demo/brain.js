@@ -53,7 +53,7 @@ const JOKES = [
 ];
 
 export class Brain {
-  constructor({ name = "الرفيق" } = {}) {
+  constructor({ name = "ونيس" } = {}) {
     this.name = name;
     this.endpoint = globalThis.COMPANION_ENDPOINT || null;
     this.memory = null;          // set by the app: a Memory instance

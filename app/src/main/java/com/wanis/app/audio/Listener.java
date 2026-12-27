@@ -1,4 +1,4 @@
-package com.nexus.companion.audio;
+package com.wanis.app.audio;
 
 import android.content.Context;
 import android.media.AudioFormat;
@@ -100,7 +100,7 @@ public class Listener {
 
         running = true;
         record.startRecording();
-        thread = new Thread(this::loop, "rafik-listener");
+        thread = new Thread(this::loop, "wanis-listener");
         thread.setPriority(Thread.MAX_PRIORITY);
         thread.start();
     }

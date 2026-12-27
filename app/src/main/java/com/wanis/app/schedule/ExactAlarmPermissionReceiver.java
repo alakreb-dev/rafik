@@ -1,4 +1,4 @@
-package com.nexus.companion.schedule;
+package com.wanis.app.schedule;
 
 import android.app.AlarmManager;
 import android.content.BroadcastReceiver;
