@@ -51,8 +51,14 @@ jobs:
           gradle --no-daemon assembleRelease -PnoorModelKey="$NOUR_MODEL_KEY"
 
       - name: what was built
+        env:
+          NOUR_MODEL_KEY: ${{ secrets.NOUR_MODEL_KEY }}
         run: |
           set -e
+          if [ -z "$NOUR_MODEL_KEY" ]; then
+            echo "::error::NOUR_MODEL_KEY is empty, so this check could not run"
+            exit 1
+          fi
           bt=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
           ls -l "$apk"
