@@ -52,6 +52,21 @@ public class OnDeviceEngine implements SpeechEngine {
     private static final long SETTLE_AFTER_SPEECH_MS = 300;
     /** Busy backoff, in order, capped at the last value. */
     private static final long[] BUSY_BACKOFF_MS = {500, 1000, 2000};
+    /**
+     * Backoff for a session that ended with nothing heard, in order. A quiet room
+     * is normal once; the same outcome six times in a row is a microphone that
+     * somebody else is holding, or a recogniser that cannot answer, and restarting
+     * at the minimum gap forever is the loop on the microphone indicator.
+     */
+    private static final long[] NOTHING_HEARD_BACKOFF_MS = {320, 800, 2000, 5000};
+    /** Consecutive empty sessions before she stops trying and says so. */
+    private static final int GIVE_UP_AFTER = 6;
+    /**
+     * A session that lasted at least this long ran for real: it was a quiet room,
+     * not a broken ear. Only the short ones count towards giving up, so sitting in
+     * silence never turns the microphone off.
+     */
+    private static final long SESSION_THAT_RAN_MS = 1500;
     /** Endpointing, chosen rather than inherited. */
     private static final int COMPLETE_SILENCE_MS = 900;
     private static final int POSSIBLY_COMPLETE_SILENCE_MS = 500;
@@ -75,6 +90,12 @@ public class OnDeviceEngine implements SpeechEngine {
     private int busyBackoff;
     private boolean emitted;                  // this session already produced a final
     private String bestPartial;
+    /** Sessions in a row that ended without a word. Reset the moment he speaks. */
+    private int emptySessions;
+    /** The last error, so the give-up message can say what actually went wrong. */
+    private String lastFailure = "";
+    /** When the current session began, to tell a quiet room from a dead ear. */
+    private long sessionStartedAt;
 
     private final Runnable startRunnable = this::requestStart;
 
@@ -142,6 +163,11 @@ public class OnDeviceEngine implements SpeechEngine {
     @Override
     public String describe() {
         return "استماع أندرويد، لغة " + languageTag + ": مجاني، وبيفهم مصري على قد حاله.";
+    }
+
+    /** False once she has given up on a microphone she cannot hear through. */
+    public boolean isRunning() {
+        return running;
     }
 
     /** The app's own view of the conversation, so the screen never flaps. */
@@ -226,6 +252,7 @@ public class OnDeviceEngine implements SpeechEngine {
         bestPartial = null;
         emitted = false;
         sessionLive = true;
+        sessionStartedAt = System.currentTimeMillis();
         phase = Phase.LISTENING;
         silenceTones();
         try {
@@ -304,6 +331,50 @@ public class OnDeviceEngine implements SpeechEngine {
         }
     }
 
+    /**
+     * A session ended and no words came out of it. Wait longer each time, and after
+     * a few in a row stop entirely and tell him, rather than flapping the
+     * microphone open and closed for as long as the app is on screen.
+     */
+    private void nothingHeard() {
+        if (System.currentTimeMillis() - sessionStartedAt >= SESSION_THAT_RAN_MS) {
+            emptySessions = 0;             // it listened for a while: a quiet room
+        } else {
+            emptySessions++;               // it died at once: the ear is not working
+        }
+        if (emptySessions >= GIVE_UP_AFTER) {
+            giveUp();
+            return;
+        }
+        long wait = NOTHING_HEARD_BACKOFF_MS[
+                Math.min(Math.max(emptySessions, 1) - 1, NOTHING_HEARD_BACKOFF_MS.length - 1)];
+        scheduleStart(wait);
+    }
+
+    /** The service answered "busy" or "client error" again, not "nothing heard". */
+    private void busyAgain() {
+        emptySessions++;
+        if (emptySessions >= GIVE_UP_AFTER) {
+            giveUp();
+            return;
+        }
+        backOff();
+    }
+
+    /** Stop asking. One message, once, and a tap starts a fresh engine. */
+    private void giveUp() {
+        running = false;
+        ui.removeCallbacks(startRunnable);
+        sessionLive = false;
+        phase = Phase.IDLE;
+        restoreTones();
+        if (listener != null) {
+            listener.onError("مش قادر أسمعك دلوقتي"
+                    + (lastFailure.isEmpty() ? "" : ": " + lastFailure)
+                    + ". دوس على الوش ونجرب تاني.");
+        }
+    }
+
     /** Busy is "wait", never "restart now". */
     private void backOff() {
         long wait = BUSY_BACKOFF_MS[Math.min(busyBackoff, BUSY_BACKOFF_MS.length - 1)];
@@ -323,6 +394,7 @@ public class OnDeviceEngine implements SpeechEngine {
 
             public void onBeginningOfSpeech() {
                 busyBackoff = 0;               // it is working: forget the backoff
+                emptySessions = 0;             // he is talking: the ear is not deaf
             }
 
             public void onRmsChanged(float v) { }
@@ -353,7 +425,7 @@ public class OnDeviceEngine implements SpeechEngine {
                 endSession();
                 busyBackoff = 0;
                 if (emitted) {
-                    scheduleStart(MIN_GAP_MS);
+                    nothingHeard();
                     return;
                 }
                 emitted = true;
@@ -368,11 +440,12 @@ public class OnDeviceEngine implements SpeechEngine {
                 } else {
                     emit(results, true);
                 }
-                scheduleStart(MIN_GAP_MS);
+                if (emptySessions > 0) nothingHeard(); else scheduleStart(MIN_GAP_MS);
             }
 
             public void onError(int error) {
                 if (speaking) return;
+                android.util.Log.w("Nour", "recognizer error " + error);
                 switch (error) {
                     case SpeechRecognizer.ERROR_RECOGNIZER_BUSY:
                     case SpeechRecognizer.ERROR_CLIENT:
@@ -380,19 +453,20 @@ public class OnDeviceEngine implements SpeechEngine {
                         // and do not count this as the end of a session.
                         sessionLive = false;
                         lastSessionEndedAt = System.currentTimeMillis();
-                        backOff();
+                        busyAgain();
                         return;
                     case SpeechRecognizer.ERROR_NO_MATCH:
                     case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
-                        // A quiet room, or a finished utterance. Nothing to say.
+                        // A quiet room, or a finished utterance. Nothing to say - but
+                        // if it keeps happening, nothingHeard() stops the restart.
                         endSession();
                         busyBackoff = 0;
-                        scheduleStart(MIN_GAP_MS);
+                        nothingHeard();
                         return;
                     default:
                         endSession();
-                        if (listener != null) listener.onError(describeError(error));
-                        scheduleStart(800);
+                        lastFailure = describeError(error);
+                        nothingHeard();
                 }
             }
         });

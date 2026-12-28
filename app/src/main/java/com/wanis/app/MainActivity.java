@@ -208,8 +208,18 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         face.setOnClickListener(v -> {
             // A tap wakes her in every state, exactly like her name: the sleep
             // model must never be able to trap him.
-            if (asleep || face.getFaceState() == FaceView.State.ASLEEP) wakeUp();
-            else stopSpeaking();
+            if (asleep || face.getFaceState() == FaceView.State.ASLEEP) {
+                wakeUp();
+                return;
+            }
+            stopSpeaking();
+            // A tap is also the way back from an ear that gave up: a fresh engine
+            // replaces the one that stopped trying.
+            if (engine instanceof OnDeviceEngine && !((OnDeviceEngine) engine).isRunning()) {
+                engine.stop();
+                engine = null;
+                beginHearing();
+            }
         });
 
         askEverything();
@@ -293,6 +303,9 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
 
     private void beginHearing() {
         if (engine != null) return;
+        // The other direction of the same rule: the live session must let go of
+        // the microphone before the recogniser asks for it.
+        stopLive();
         engine = new OnDeviceEngine();
         if (!engine.isAvailable(this)) {
             showError("الموبايل ده مفيهوش خدمة استماع. مش هقدر أسمعك.");
@@ -936,6 +949,14 @@ public class MainActivity extends Activity implements SpeechEngine.Listener {
         boolean wasAsleep = asleep || face.getFaceState() == FaceView.State.ASLEEP;
         asleep = false;
         pauseDetector();          // nothing else may hold the microphone from here
+        // The recogniser is the other owner of the microphone. It lets go before
+        // the live session opens, or the two of them starve each other: the
+        // recogniser gets no audio, ends its session instantly and restarts, which
+        // is the open-close-open-close loop on the microphone indicator.
+        if (engine != null) {
+            engine.stop();
+            engine = null;
+        }
         face.setFaceState(FaceView.State.WAKING);
         if (startLive()) {
             // One session, opened once: the server listens, answers and stops

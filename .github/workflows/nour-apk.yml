@@ -68,6 +68,11 @@ jobs:
           n=$(unzip -p "$apk" classes.dex | grep -c -F "$NOUR_MODEL_KEY" || true)
           echo "key occurrences in classes.dex: $n"
           [ "$n" -ge 1 ] || { echo "::error::the model key is not in the APK"; exit 1; }
+          # The microphone fix carries its own sentence; if it is missing the APK is
+          # not the tree that was asked for.
+          m=$(unzip -p "$apk" classes.dex | grep -c -F "مش قادر أسمعك دلوقتي" || true)
+          echo "mic-fix marker in classes.dex: $m"
+          [ "$m" -ge 1 ] || { echo "::error::the microphone fix is not in this APK"; exit 1; }
 
       - name: sign
         if: ${{ inputs.sign }}
