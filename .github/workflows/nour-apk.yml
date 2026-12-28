@@ -92,8 +92,12 @@ jobs:
             --ks-pass env:KS_PASS --key-pass env:KS_PASS \
             --out "$RUNNER_TEMP/signed.apk" "$RUNNER_TEMP/aligned.apk"
           "$bt/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" | head -5
-          got=$("$bt/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" \
-                | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1)
+          # apksigner labels this line "Signer #1 certificate SHA-256 digest:" on
+          # some versions and "V3.0 Signer: certificate SHA-256 digest:" on others,
+          # so the label is matched loosely and the digest is the last field.
+          got=$("$bt/apksigner" verify --print-certs "$RUNNER_TEMP/signed.apk" 2>&1 \
+                | grep -i 'certificate SHA-256 digest' | head -1 | awk '{print $NF}' \
+                | tr -d ':' | tr 'A-F' 'a-f')
           want=103727882ad942796eed93a8939cfb35da246b02dcbb01b587f29cb6bcf4b923
           if [ "$got" != "$want" ]; then
             echo "::error::certificate is $got, not نور's $want - refusing this artefact"
